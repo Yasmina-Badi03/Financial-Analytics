@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Secrets and API keys
+.env
+.env.*
+!.env.example
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Large datasets
+datasets/**/*.csv
+datasets/**/*.zip
+datasets/**/*.parquet
+datasets/stock_price/full_history/
+datasets/sentiment_training/FinancialPhraseBank/
+# Local datasets
+datasets/
+
+# Generated models
+models/*
+
+# Generated data
+*.log
+checkpoints/
+datalake/
+
+# IDE
+.vscode/
+.idea/
+
+# Operating system
+.DS_Store
+Thumbs.db
+# Jupyter trash
+.Trash-*/
+*.trashinfo
+
+# Windows system files
+desktop.ini
+
+# Documentation screenshots
+docs/captures/
+docs/screenshots/

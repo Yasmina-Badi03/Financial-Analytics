@@ -1,0 +1,35 @@
+name: financial-analytics
+
+services:
+
+  jupyter:
+    build:
+      context: ./docker/python
+      dockerfile: Dockerfile
+
+    image: financial-analytics-python:1.0
+    container_name: financial-jupyter
+    # Charger les variables d'environnement privées
+    env_file:
+      - .env
+
+    ports:
+      - "127.0.0.1:8888:8888"
+
+    volumes:
+      - ./notebooks:/app/notebooks
+      - ./datasets:/app/datasets:ro
+      - ./src:/app/src
+      - ./tests:/app/tests
+
+    working_dir: /app
+
+    profiles:
+      - data
+
+    networks:
+      - financial-network
+
+networks:
+  financial-network:
+    driver: bridge

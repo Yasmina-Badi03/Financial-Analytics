@@ -1,0 +1,23 @@
+Dataset: FNSPID - Historical Stock Prices
+
+Full name: Financial News and Stock Price Integration Dataset
+
+Provider: Zihan1004 - Hugging Face
+
+Source:
+https://huggingface.co/datasets/Zihan1004/FNSPID/tree/main/Stock_price
+
+Original file: full_history.zip
+
+Format: ZIP archive containing CSV files
+
+Description:
+Historical stock market data organized by ticker symbol.
+
+Project usage:
+Historical backfill of stock market data into the HDFS Data Lake.
+
+Research paper:
+https://arxiv.org/abs/2402.06698
+
+Access date: 2026-12-03

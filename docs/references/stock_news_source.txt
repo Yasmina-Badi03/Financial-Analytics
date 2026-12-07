@@ -1,0 +1,30 @@
+Dataset: FNSPID - Financial News
+
+Provider: Zihan1004 - Hugging Face
+
+Sources:
+https://huggingface.co/datasets/Zihan1004/FNSPID/tree/main/Stock_news
+https://huggingface.co/datasets/Zihan1004/FNSPID/blob/main/Stock_news/nasdaq_exteral_data.csv
+
+Original file: All_external.csv
+
+Original size: 5.73 GB
+
+Local file: stock_news_sample.csv
+
+Extraction method:
+Streaming HTTP request using Python Requests
+and Pandas.
+
+Target sample size: 10,000 rows
+
+Extraction notebook:
+00_extract_stock_news_sample.ipynb
+
+Description:
+Historical financial news associated with
+stock market symbols.
+
+Project usage:
+Historical backfill and sentiment prediction.
+
