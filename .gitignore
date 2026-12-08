@@ -46,3 +46,6 @@ desktop.ini
 # Documentation screenshots
 docs/captures/
 docs/screenshots/
+
+# Microsoft Office temporary files
+~$*
