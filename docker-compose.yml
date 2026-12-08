@@ -139,12 +139,74 @@ services:
     networks:
       - financial-network
 
+  # NameNode : gestion des métadonnées HDFS.
+  namenode:
+    image: apache/hadoop:3.3.6
+    container_name: financial-namenode
+    hostname: namenode
+    user: root
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        mkdir -p /data/namenode
+        chown -R hadoop /data/namenode
+        if [ ! -f /data/namenode/current/VERSION ]; then
+          /opt/hadoop/bin/hdfs namenode -format -nonInteractive || exit 1
+        fi
+        exec /opt/hadoop/bin/hdfs namenode
+    environment:
+      HADOOP_HEAPSIZE_MAX: "512m"
+    ports:
+      - "127.0.0.1:9870:9870"
+    volumes:
+      - ./docker/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./docker/hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - namenode-data:/data/namenode
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/hadoop/bin/hdfs dfsadmin -safemode get"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    profiles:
+      - ingestion
+    networks:
+      - financial-network
+
+  # DataNode : stockage physique des blocs HDFS.
+  datanode:
+    image: apache/hadoop:3.3.6
+    container_name: financial-datanode
+    hostname: datanode
+    user: root
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        mkdir -p /data/datanode
+        chown -R hadoop /data/datanode
+        exec /opt/hadoop/bin/hdfs datanode
+    environment:
+      HADOOP_HEAPSIZE_MAX: "512m"
+    depends_on:
+      namenode:
+        condition: service_healthy
+    volumes:
+      - ./docker/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./docker/hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - datanode-data:/data/datanode
+    profiles:
+      - ingestion
+    networks:
+      - financial-network
+
 # ============================================================
 # VOLUMES PERSISTANTS
 # ============================================================
 
 volumes:
   kafka-data:
+  namenode-data:
+  datanode-data:
 
 # ============================================================
 # RESEAU COMMUN AUX SERVICES
