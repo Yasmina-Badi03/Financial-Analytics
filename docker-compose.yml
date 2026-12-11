@@ -273,6 +273,44 @@ services:
 
 
 
+  # Zeppelin lance le driver Scala et délègue les tâches au Worker Spark existant.
+  zeppelin:
+    image: apache/zeppelin:0.12.1
+    pull_policy: never
+    container_name: financial-zeppelin
+    hostname: zeppelin
+    user: "1000:0"
+    mem_limit: 2560m
+    environment:
+      ZEPPELIN_MEM: "-Xms256m -Xmx512m"
+      ZEPPELIN_NOTEBOOK_DIR: /opt/zeppelin/notebook
+      SPARK_HOME: /opt/spark
+      HADOOP_CONF_DIR: /opt/hadoop/conf
+    ports:
+      - "127.0.0.1:8082:8080"
+    depends_on:
+      - spark-master
+      - spark-worker
+    volumes:
+      - type: image
+        source: apache/spark:3.5.1
+        target: /opt/spark
+        read_only: true
+        image:
+          subpath: opt/spark
+      - zeppelin-notebooks:/opt/zeppelin/notebook
+      - type: bind
+        source: ./docker/zeppelin/interpreter-setting.json
+        target: /opt/zeppelin/interpreter/spark/interpreter-setting.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./docker/hadoop:/opt/hadoop/conf:ro
+    profiles:
+      - ml
+    networks:
+      - financial-network
+
 # ============================================================
 # VOLUMES PERSISTANTS
 # ============================================================
@@ -281,6 +319,7 @@ volumes:
   kafka-data:
   namenode-data:
   datanode-data:
+  zeppelin-notebooks:
 
 # ============================================================
 # RESEAU COMMUN AUX SERVICES

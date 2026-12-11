@@ -1,0 +1,89 @@
+[
+  {
+    "group": "spark",
+    "name": "spark",
+    "className": "org.apache.zeppelin.spark.SparkInterpreter",
+    "defaultInterpreter": true,
+    "properties": {
+      "SPARK_HOME": {
+        "envName": "SPARK_HOME",
+        "propertyName": "SPARK_HOME",
+        "defaultValue": "",
+        "description": "Réutilise la distribution Spark montée par Docker Compose.",
+        "type": "string"
+      },
+      "spark.master": {
+        "propertyName": "spark.master",
+        "defaultValue": "spark://spark-master:7077",
+        "description": "Cluster Spark Standalone du projet.",
+        "type": "string"
+      },
+      "spark.submit.deployMode": {
+        "propertyName": "spark.submit.deployMode",
+        "defaultValue": "client",
+        "description": "Maintient le driver dans Zeppelin pour les notebooks interactifs.",
+        "type": "string"
+      },
+      "spark.app.name": {
+        "propertyName": "spark.app.name",
+        "defaultValue": "Financial Analytics - Zeppelin",
+        "description": "Nom affiché par le Master Spark.",
+        "type": "string"
+      },
+      "spark.driver.host": {
+        "propertyName": "spark.driver.host",
+        "defaultValue": "zeppelin",
+        "description": "Adresse du driver résolue par le Worker sur financial-network.",
+        "type": "string"
+      },
+      "spark.driver.bindAddress": {
+        "propertyName": "spark.driver.bindAddress",
+        "defaultValue": "0.0.0.0",
+        "description": "Écoute du driver sur toutes les interfaces du conteneur.",
+        "type": "string"
+      },
+      "spark.driver.memory": {
+        "propertyName": "spark.driver.memory",
+        "defaultValue": "1g",
+        "description": "Réserve 1 Gio à la JVM du driver Spark.",
+        "type": "string"
+      },
+      "spark.executor.cores": {
+        "propertyName": "spark.executor.cores",
+        "defaultValue": "1",
+        "description": "Un cœur par exécuteur.",
+        "type": "number"
+      },
+      "spark.cores.max": {
+        "propertyName": "spark.cores.max",
+        "defaultValue": "1",
+        "description": "Plafonne l’application à un cœur sur le Worker.",
+        "type": "number"
+      },
+      "spark.executor.memory": {
+        "propertyName": "spark.executor.memory",
+        "defaultValue": "768m",
+        "description": "Réserve 768 Mio à l’exécuteur.",
+        "type": "string"
+      },
+      "spark.executor.instances": {
+        "propertyName": "spark.executor.instances",
+        "defaultValue": "1",
+        "description": "Un seul exécuteur pour l’application.",
+        "type": "number"
+      },
+      "zeppelin.spark.useHiveContext": {
+        "propertyName": "zeppelin.spark.useHiveContext",
+        "defaultValue": false,
+        "description": "Utilise Spark SQL sans créer de métastore Hive.",
+        "type": "checkbox"
+      }
+    },
+    "editor": {
+      "language": "scala",
+      "editOnDblClick": false,
+      "completionKey": "TAB",
+      "completionSupport": true
+    }
+  }
+]

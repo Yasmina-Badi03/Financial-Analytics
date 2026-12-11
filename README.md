@@ -83,6 +83,22 @@ http://localhost:8888/lab
 docker compose --profile data stop jupyter
 ```
 
+## Zeppelin — Spark ML en Scala
+
+Le service `zeppelin` du profil `ml` réutilise Spark 3.5.1 depuis l’image locale et ouvre l’interface sur `http://127.0.0.1:8082`. Les intégrations Zeppelin–Spark et Zeppelin–HDFS ainsi que la persistance du notebook sont validées par le binôme. Le [guide d’intégration](docs/architecture/zeppelin_setup.md) donne les réglages, les tests et les six preuves locales.
+
+```powershell
+# Contrôler le modèle Compose Zeppelin, Spark et HDFS sans démarrer de service.
+docker compose --env-file .env.example --profile ml --profile ingestion config --no-env-resolution --quiet
+```
+
+Commande documentée pour une reproduction ultérieure :
+
+```powershell
+# Démarrer les services ciblés à partir des images locales et conserver les conteneurs existants.
+docker compose --env-file .env.example --profile ml --profile ingestion up -d --no-build --pull never --no-recreate namenode datanode zeppelin
+```
+
 ## Academic Context
 
 - **Institution:** National School of Applied Sciences, El Jadida (ENSAJ)
