@@ -311,6 +311,37 @@ services:
     networks:
       - financial-network
 
+  # Exécuter un producer à la demande sur le réseau d'ingestion.
+  producers:
+    build:
+      context: ./docker/producers
+    image: financial-analytics-producers:1.0
+    working_dir: /app
+
+    # Attendre le broker et la création effective des deux topics.
+    depends_on:
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+
+    # Injecter uniquement les paramètres utilisés par les producers.
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      FINNHUB_API_KEY: ${FINNHUB_API_KEY:-}
+      TWELVE_DATA_API_KEY: ${TWELVE_DATA_API_KEY:-}
+
+    volumes:
+      - ./src:/app/src:ro
+      - ./datasets:/app/datasets:ro
+
+    profiles:
+      - producers
+
+    networks:
+      - financial-network
+
 # ============================================================
 # VOLUMES PERSISTANTS
 # ============================================================
