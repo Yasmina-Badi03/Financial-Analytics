@@ -351,6 +351,17 @@ Commande documentée pour une reproduction ultérieure :
 docker compose --env-file .env.example --profile ml --profile ingestion up -d --no-build --pull never --no-recreate namenode datanode zeppelin
 ```
 
+### Classification du sentiment financier
+
+Les deux approches ont été évaluées dans Zeppelin sur les mêmes 4 838 observations de Financial PhraseBank, réparties en 3 385 pour Train, 726 pour Validation et 727 pour Test. Le corpus préparé est disponible dans `/datalake/ml/sentiment_training/sentiment_training.parquet`.
+
+| Modèle retenu par approche | Accuracy Test | Macro-F1 Test | Pipeline HDFS |
+| --- | ---: | ---: | --- |
+| Spark ML classique · `FINAL_T9` | 78,54 % | 73,53 % | `/datalake/models/sentiment_classifier/` |
+| FinBERT + Spark ML · `LR_unweighted` | 81,71 % | 78,26 % | `/datalake/models/finbert_sparkml_v1/` |
+
+FinBERT est retenu pour la future prédiction sur les titres Silver qui alimentera Gold. Ces scores mesurent la performance sur Financial PhraseBank. Les notebooks Zeppelin conservent leurs sorties et la documentation détaille les matrices, les limites et la configuration Spark NLP. [Résultats et notebooks](docs/architecture/sentiment_modeling.md) · [Configuration reproductible](docs/architecture/zeppelin_setup.md#reproduire-la-configuration-finbert)
+
 ## Academic Context
 
 - **Institution:** National School of Applied Sciences, El Jadida (ENSAJ)

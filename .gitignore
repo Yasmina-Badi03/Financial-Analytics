@@ -22,12 +22,23 @@ datasets/sentiment_training/FinancialPhraseBank/
 datasets/
 
 # Generated models
-models/*
+models/
+sentiment_classifier/
+finbert_sparkml_v*/
 
 # Generated data
 *.log
+*.tmp
 checkpoints/
 datalake/
+
+# Spark NLP caches and local ML artifacts
+.ivy2/
+local-repo/
+metastore_db/
+spark-warehouse/
+pretrained_cache/
+finbert_embeddings_v*/
 
 # IDE
 .vscode/
@@ -43,9 +54,15 @@ Thumbs.db
 # Windows system files
 desktop.ini
 
-# Documentation screenshots
+# Captures et présentations conservées localement
 docs/captures/
 docs/screenshots/
+*.[Pp][Nn][Gg]
+*.[Pp][Pp][Tt]
+*.[Pp][Pp][Tt][XxMm]
+
+# Export Zeppelin redondant
+/notebooks/zeppelin/03_FinBERT_SparkML_TL (2).zpln
 
 # Microsoft Office temporary files
 ~$*

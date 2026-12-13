@@ -33,7 +33,7 @@ Les fichiers locaux sont montés en lecture seule dans Jupyter et dans le servic
 | `datasets/stock_news/nasdaq_news_sample.csv` | 10 000 lignes, du 07/10/2009 au 16/12/2023 | Étude préliminaire Nasdaq. |
 | `datasets/sentiment_training/` | 4 846 lignes dans `all-data.csv` et quatre fichiers de consensus. Les fichiers ne portent pas de date. | Corpus d’entraînement. Les niveaux de consensus se recouvrent. |
 
-Les échantillons ont été constitués par lecture distante partielle dans [le notebook d’extraction](../../notebooks/00_extract_news_sample.ipynb). Les commandes initiales de téléchargement et d’extraction de l’archive historique de prix restent à compléter si le binôme souhaite les reproduire dans le rapport. Le catalogue `notebooks/eda_results/price_catalog.parquet` dérive de l’inventaire des prix. Il permet de relire les bornes et nombres d’observations par symbole sans rescanner les CSV. Une règle Git ciblée préserve son usage local.
+Les échantillons ont été constitués par lecture distante partielle dans [le notebook d’extraction](../../notebooks/EDA%20Jupyter/00_extract_news_sample.ipynb). Les commandes initiales de téléchargement et d’extraction de l’archive historique de prix restent à compléter si le binôme souhaite les reproduire dans le rapport. Le catalogue `notebooks/eda_results/price_catalog.parquet` dérive de l’inventaire des prix. Il permet de relire les bornes et nombres d’observations par symbole sans rescanner les CSV. Une règle Git ciblée préserve son usage local.
 
 ## 7. Configuration Docker
 
@@ -65,7 +65,7 @@ Ces commandes ont servi à l’audit du dépôt. Le périmètre d’un futur com
 
 ## 9. Installation et configuration de JupyterLab
 
-La configuration utilise Python 3.11.9 et les versions épinglées de [docker/python/requirements.txt](../../docker/python/requirements.txt). Le [Dockerfile](../../docker/python/Dockerfile) et le service `jupyter` préparent l’environnement d’exploration. Le [notebook de contrôle](../../notebooks/00_environment_check.ipynb) enregistre les vérifications de bibliothèques et d’accès aux données. Preuves : `docs/captures/02_JupyterLab/01_dockerfile.png`, `02_docker_compose.png` et `03_jupyterlab_environment.png` dans ce même dossier.
+La configuration utilise Python 3.11.9 et les versions épinglées de [docker/python/requirements.txt](../../docker/python/requirements.txt). Le [Dockerfile](../../docker/python/Dockerfile) et le service `jupyter` préparent l’environnement d’exploration. Le [notebook de contrôle](../../notebooks/EDA%20Jupyter/00_environment_check.ipynb) enregistre les vérifications de bibliothèques et d’accès aux données. Preuves : `docs/captures/02_JupyterLab/01_dockerfile.png`, `02_docker_compose.png` et `03_jupyterlab_environment.png` dans ce même dossier.
 
 ```powershell
 # Reproduire le démarrage JupyterLab décrit dans le README.
@@ -76,19 +76,19 @@ L’interface est documentée à `http://localhost:8888/lab`. La construction d�
 
 ## 10. Analyses exploratoires
 
-- **Prix** : [01_stock_price_eda.ipynb](../../notebooks/01_stock_price_eda.ipynb). Deux ordres d’en-tête avec les mêmes colonnes ont été identifiés, dont `volume` en deuxième position pour 5 705 fichiers et en dernière position pour 1 988. La lecture du prototype associe les cellules aux noms d’en-tête. Les dates contrôlées lors de l’inventaire sont toutes lisibles.
-- **Actualités locales** : [02_stock_news_eda.ipynb](../../notebooks/02_stock_news_eda.ipynb). Les deux préfixes de 10 000 lignes ont fourni 14 862 rapprochements au sens du notebook, soit 74,31 %. Une vérification ultérieure de la sélection combinée a trouvé 30 symboles, 21 avec un CSV de prix, pour 127 982 observations de prix sans filtre de date. Ces résultats appartiennent au périmètre des deux échantillons. Les indicateurs du pipeline final seront recalculés sur External ingéré.
-- **Sentiment** : [03_sentiment_eda.ipynb](../../notebooks/03_sentiment_eda.ipynb). Le passage exploratoire de 4 846 à 4 838 observations comprend six doublons exacts et deux annotations conflictuelles écartées. Les fichiers de consensus donnent des niveaux de 50 à 100. Les comparaisons de pondérations et de modèles restent à exécuter dans Zeppelin.
+- **Prix** : [01_stock_price_eda.ipynb](../../notebooks/EDA%20Jupyter/01_stock_price_eda.ipynb). Deux ordres d’en-tête avec les mêmes colonnes ont été identifiés, dont `volume` en deuxième position pour 5 705 fichiers et en dernière position pour 1 988. La lecture du prototype associe les cellules aux noms d’en-tête. Les dates contrôlées lors de l’inventaire sont toutes lisibles.
+- **Actualités locales** : [02_stock_news_eda.ipynb](../../notebooks/EDA%20Jupyter/02_stock_news_eda.ipynb). Les deux préfixes de 10 000 lignes ont fourni 14 862 rapprochements au sens du notebook, soit 74,31 %. Une vérification ultérieure de la sélection combinée a trouvé 30 symboles, 21 avec un CSV de prix, pour 127 982 observations de prix sans filtre de date. Ces résultats appartiennent au périmètre des deux échantillons. Les indicateurs du pipeline final seront recalculés sur External ingéré.
+- **Sentiment** : [03_sentiment_eda.ipynb](../../notebooks/EDA%20Jupyter/03_sentiment_eda.ipynb). Le passage exploratoire de 4 846 à 4 838 observations comprend six doublons exacts et deux annotations conflictuelles écartées. Les fichiers de consensus donnent des niveaux de 50 à 100. Les comparaisons dans Zeppelin sont documentées dans la [section ML](#entraînement-et-validation-dans-zeppelin).
 
 Les notebooks et leurs sorties constituent la preuve des résultats. Aucune nouvelle EDA distante exhaustive n’est nécessaire avant le pilote.
 
 ## 11. Faisabilité des API
 
-[00_api_feasibility.ipynb](../../notebooks/00_api_feasibility.ipynb) enregistre HTTP 200 pour `company-news` de Finnhub et pour `time_series` de Twelve Data avec `interval=1day` sur AAPL. L’essai Finnhub `stock/candle` renvoie HTTP 403. Ces réponses attestent du comportement des requêtes testées, avec leurs autorisations et paramètres. La décision de travailler sur l’historique FNSPID place ces deux API parmi les études préliminaires. Les valeurs des clés restent hors de Git.
+[00_api_feasibility.ipynb](../../notebooks/EDA%20Jupyter/00_api_feasibility.ipynb) enregistre HTTP 200 pour `company-news` de Finnhub et pour `time_series` de Twelve Data avec `interval=1day` sur AAPL. L’essai Finnhub `stock/candle` renvoie HTTP 403. Ces réponses attestent du comportement des requêtes testées, avec leurs autorisations et paramètres. La décision de travailler sur l’historique FNSPID place ces deux API parmi les études préliminaires. Les valeurs des clés restent hors de Git.
 
 ## 12. Comparaison distante External–Nasdaq
 
-Le [notebook d’EDA distante](../../notebooks/04_remote_news_eda.ipynb) a d’abord vérifié l’accès aux deux exports et la lecture par blocs. La cellule de comparaison utilise `Requests` en mode streaming, cinq chunks de 10 000 lignes par source et `usecols=["Date", "Stock_symbol"]`. La durée couvre la lecture et le traitement du préfixe. Le volume est celui obtenu par `response.raw.tell()`. La mémoire maximale vient de `memory_usage(deep=True)` sur les chunks projetés.
+Le [notebook d’EDA distante](../../notebooks/EDA%20Jupyter/04_remote_news_eda.ipynb) a d’abord vérifié l’accès aux deux exports et la lecture par blocs. La cellule de comparaison utilise `Requests` en mode streaming, cinq chunks de 10 000 lignes par source et `usecols=["Date", "Stock_symbol"]`. La durée couvre la lecture et le traitement du préfixe. Le volume est celui obtenu par `response.raw.tell()`. La mémoire maximale vient de `memory_usage(deep=True)` sur les chunks projetés.
 
 | Mesure enregistrée | External | Nasdaq |
 | --- | ---: | ---: |
@@ -180,7 +180,7 @@ Les cellules restent dans `raw_payload`. Seul le symbole de transport est standa
 | Accès inégal aux endpoints API | Documenter les requêtes et les réponses, puis retenir un pipeline historique FNSPID. | Aucun test API n’est requis pour le pipeline cible. |
 | Volume très différent des exports d’actualités | Comparer les préfixes avec la même méthode, puis retenir External pour les titres et le transfert mesuré. | Mesurer les performances de bout en bout avec toutes les cellules conservées. |
 | Données brutes atypiques ou messages volumineux | Conserver les anomalies métier, distinguer les échecs techniques et signaler tout dépassement sans troncature. | Confirmer le traitement des erreurs et le rapprochement des compteurs. |
-| Compatibilité Zeppelin–Spark et budget mémoire | Monter Spark directement depuis l’image locale et exécuter Scala sur le cluster existant. | Les tests de connexion sont confirmés. Les mesures en charge ML restent à faire. |
+| Compatibilité Zeppelin–Spark et budget mémoire | Monter Spark directement depuis l’image locale et exécuter Scala sur le cluster existant. | Les deux expérimentations ML ont abouti sur cette infrastructure. Aucun benchmark de ressources n’a été établi. |
 
 ## Étape Bronze — implémentation et validation
 
@@ -258,9 +258,49 @@ La comparaison Spark SQL a confirmé des schémas concordants de 12 colonnes pou
 
 Pour le rapport, retenir les bilans Market et News et la sortie SQL présentant les quatre compteurs d’écarts à zéro. Pour la vidéo, montrer un exemple de report à la séance suivante ainsi que la correspondance avec le prix de cette séance.
 
+### Préparation du corpus Financial PhraseBank
+
+Le binôme a validé la préparation exécutée dans l’image Python du projet. Le script `src/ml/prepare_sentiment_training.py` lit les cinq sources en Latin‑1, utilise une clé temporaire pour le rapprochement et exporte le texte du CSV. Après contrôle des collisions et du consensus, les 4 846 lignes initiales donnent 4 838 observations. Six doublons exacts et deux annotations de niveau inférieur ont été écartés.
+
+La relecture en lecture seule de `datasets/prepared/sentiment_training.parquet` a confirmé quatre colonnes, 2 871 observations neutres, 1 363 positives et 604 négatives. Les niveaux 50, 66, 75 et 100 comptent respectivement 627, 763, 1 189 et 2 259 observations. Le schéma est conforme et les clés texte sont uniques. Neuf tests ciblés ont réussi dans Docker, dont un test du bilan sur un corpus miniature. Le SHA-256 du Parquet existant est resté identique après la relecture.
+
+La capture du bilan de préparation est disponible dans `docs/captures/Pipeline ML Screens/01_training_dataset_preparation.png`. Elle montre les cinq sections, les distributions et la validation du Parquet.
+
+### Dépôt du corpus d’entraînement dans HDFS
+
+Le 12 décembre 2026, le binôme a validé le dépôt de Financial PhraseBank à `hdfs://namenode:9000/datalake/ml/sentiment_training/sentiment_training.parquet`. Ce corpus est réservé à l’expérimentation ML et utilise un emplacement commun aux contextes d’exécution.
+
+Le NameNode répondait, un DataNode était actif et le Safe Mode était désactivé. Le fichier déposé contenait 387 479 octets. La comparaison des octets relus dans HDFS avec le Parquet local a confirmé le même SHA-256, `0C42AF8BC8C5096ADB5E59C0B0DD4D5FAFFB71C00DA97745BF2C9E779A06CB5F`. Les permissions étaient `644` pour `root/supergroup`. Les accès en lecture HDFS de `spark` et `zeppelin` ont été vérifiés.
+
+La capture `docs/captures/Pipeline ML Screens/02_training_dataset_hdfs.png` montre le chemin, la taille, les droits et le contrôle d’intégrité.
+
+### Entraînement et validation dans Zeppelin
+
+La note `02_Sentiment_Classification` a relu 4 838 lignes et quatre colonnes avec Spark Standalone. Les distributions correspondaient au corpus préparé, sans valeur obligatoire manquante ni doublon. La répartition stratifiée et déterministe a donné 3 385 observations Train, 726 Validation et 727 Test, sans texte partagé. Les affectations ont été sauvegardées pour que la note FinBERT utilise le même périmètre. Les classificateurs ont été ajustés sur Train et la sélection s’est faite par macro-F1 de Validation.
+
+La comparaison classique de Logistic Regression, Naive Bayes et Random Forest a retenu `FINAL_T9`. Le modèle rechargé a reproduit les 727 prédictions de Test. L’approche FinBERT a extrait des vecteurs de 768 dimensions à partir du checkpoint gelé, puis comparé cinq configurations Spark ML. Le pipeline sauvegardé avec `LR_unweighted` a été rechargé et testé sur des exemples.
+
+L’exécution distribuée de Spark NLP a nécessité des exclusions Maven pour conserver les bibliothèques Scala de Spark, ainsi que l’enregistrement explicite des JAR auprès du contexte Spark. Le notebook a confirmé le chargement des classes côté Worker. Le cache du checkpoint et les embeddings du corpus ont des destinations HDFS distinctes. [Paramètres et paragraphe Scala](../architecture/zeppelin_setup.md#reproduire-la-configuration-finbert)
+
+La revue du 13 décembre 2026 a retrouvé les deux pipelines, les affectations et les embeddings dans HDFS et rapproché les matrices de confusion des sorties exportées. FinBERT atteint 78,26 % de macro-F1 sur Test, soit 4,73 points de plus que la référence classique. Ce résultat motive son choix pour les futures prédictions Silver qui alimenteront Gold. Le transfert sur les titres FNSPID reste à mesurer. [Méthodologie, matrices, limites et exports de référence](../architecture/sentiment_modeling.md)
+
+Les neuf captures PNG ont été contrôlées dans `docs/captures/Pipeline ML Screens/`, ignoré par Git.
+
+| Capture | Preuve pour le rapport |
+| --- | --- |
+| `01_training_dataset_preparation.png` | Préparation, distributions et contrôles du Parquet. |
+| `02_training_dataset_hdfs.png` | Chemin du corpus dans HDFS, droits et intégrité. |
+| `03_dataset_split.png` | Effectifs et répartition des classes par ensemble. |
+| `04_classical_models_comparison.png` | Comparaison des modèles classiques sur Validation. |
+| `05_classical_model_evaluation.png` | Évaluation classique sur Test. |
+| `06_finbert_models_comparison.png` | Comparaison des cinq configurations FinBERT sur Validation. |
+| `07_finbert_model_evaluation.png` | Évaluation FinBERT sur Test. |
+| `08_ml_approaches_comparison.png` | Comparaison sur le Test commun et matrice de FinBERT. |
+| `09_trained_models_hdfs.png` | Présence des deux pipelines sauvegardés. |
+
 ## 22. Étapes restant à réaliser et preuves à collecter
 
-1. Après validation de l’intégration Git de Silver, appliquer aux titres du contexte de développement le modèle retenu sur `feature/machine-learning`, contrôler les prédictions et produire les agrégats Gold. Valider séparément les pistes Final et Démonstration. Installer Elasticsearch et Kibana après la validation de Gold.
-2. Pour la vidéo de dix minutes au maximum, montrer la lecture bornée d’External, une ligne brute Bronze et un rattachement Silver à la prochaine séance. Ajouter une prédiction et les visuels après leur validation.
+1. Après validation de l’intégration, appliquer FinBERT aux titres Silver du contexte de développement, contrôler les prédictions et produire les agrégats Gold. Valider séparément Final et Démonstration. Installer Elasticsearch et Kibana après la validation de Gold.
+2. Pour la vidéo de dix minutes au maximum, montrer une lecture External bornée, une ligne brute Bronze, un report Silver à la séance suivante, puis la comparaison des modèles et une prédiction du modèle rechargé. Ajouter les visuels Gold et Kibana après leur validation.
 
 Le dossier de captures existant illustre les installations. Le dépôt GitHub accueillera le code, les configurations, le README et les procédures reproductibles. Ce journal est la base du rapport tutoriel. Le dossier [docs/references/](../references/) rassemble les références techniques et les sources de données. Mettre ce journal à jour à chaque validation importante.
