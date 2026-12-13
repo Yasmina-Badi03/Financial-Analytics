@@ -58,6 +58,41 @@ if ($LASTEXITCODE -eq 0) {
 }
 ```
 
+## Charger Financial PhraseBank
+
+La note `02_Sentiment_Classification` a relu `hdfs://namenode:9000/datalake/ml/sentiment_training/sentiment_training.parquet` avec le master `spark://spark-master:7077`. Les sorties enregistrées confirment 4 838 lignes, quatre colonnes et les contrôles de qualité prévus. Les notes utilisent `%md` pour les explications et `%spark` pour le Scala. [Protocole et résultats](sentiment_modeling.md)
+
+Les exports `.zpln` sous `notebooks/zeppelin/` conservent les paragraphes et leurs sorties. Pour consulter une expérience, utiliser les résultats enregistrés. Les cellules de création du cache et de sauvegarde des modèles protègent les chemins HDFS existants. [Barre d’outils Zeppelin](https://zeppelin.apache.org/docs/latest/quickstart/explore_ui.html#note-toolbar)
+
+## Reproduire la configuration FinBERT
+
+Dans Zeppelin 0.12.1, ouvrir les réglages de l’interpréteur `spark`. Saisir la coordonnée Maven dans **Dependencies**, ajouter les trois exclusions à cette dépendance et définir la propriété de cache dans les réglages Spark avant d’ouvrir la session. La dépendance, les exclusions et le cache ont été confirmés dans l’interpréteur actif avec Spark 3.5.1 Standalone et Scala 2.12.18. Le modèle JSON monté par Compose fournit les réglages de base. [Interpréteur Spark de Zeppelin](https://zeppelin.incubator.apache.org/docs/0.12.1/interpreter/spark.html)
+
+| Réglage | Valeur utilisée |
+| --- | --- |
+| Dépendance Maven | `com.johnsnowlabs.nlp:spark-nlp_2.12:5.5.3` |
+| Exclusions de la dépendance | `org.scala-lang:scala-library`, `org.scala-lang:scala-reflect`, `org.scala-lang:scala-compiler` |
+| `spark.jsl.settings.pretrained.cache_folder` | `hdfs://namenode:9000/datalake/ml/pretrained_cache` |
+| Registre local des JAR résolus dans Zeppelin | `/opt/zeppelin/local-repo/spark` |
+| `spark.driver.memory` | `1g` |
+| `spark.executor.memory` | `768m` |
+| `spark.cores.max` | `1` |
+
+Les exclusions conservent les bibliothèques Scala livrées avec Spark. Le cache HDFS doit être accessible à l’interpréteur `zeppelin`. Il contient le checkpoint `bert_embeddings_finbert_pretrain_yiyanghkust_en_5.0.0_3.0_1687340890257`, observé dans l’environnement validé. Le Parquet `/datalake/ml/finbert_embeddings_v1/` contient les vecteurs calculés sur PhraseBank. Le notebook peut les relire pour comparer les classificateurs. [Spark NLP 5.5.3](https://github.com/JohnSnowLabs/spark-nlp/releases/tag/5.5.3) · [Paramètres du cache](https://sparknlp.org/docs/en/advanced_settings)
+
+Une fois les JAR résolus côté driver, exécuter ce paragraphe Scala avant les tâches distribuées utilisant Spark NLP. `sc.addJar` rend les JAR disponibles aux tâches lancées ensuite. Le test de chargement du notebook a retrouvé `spark-nlp_2.12-5.5.3.jar` dans le répertoire de travail du Worker. [SparkContext dans Spark 3.5.1](https://archive.apache.org/dist/spark/docs/3.5.1/api/scala/org/apache/spark/SparkContext.html)
+
+```scala
+%spark
+// Distribuer au Worker les JAR résolus par l’interpréteur Zeppelin.
+val depotNlp = new java.io.File("/opt/zeppelin/local-repo/spark")
+val jarsNlp = Option(depotNlp.listFiles()).getOrElse(Array.empty[java.io.File])
+  .filter(f => f.isFile && f.getName.endsWith(".jar"))
+require(jarsNlp.exists(_.getName == "spark-nlp_2.12-5.5.3.jar"), "JAR Spark NLP 5.5.3 introuvable")
+jarsNlp.foreach(jar => sc.addJar(jar.getAbsolutePath))
+println(s"JAR enregistrés depuis le dépôt Zeppelin : ${jarsNlp.length}")
+```
+
 ## Captures de validation
 
 Dans le tableau, les chemins sont relatifs à `docs/captures/`. Les six fichiers sont dans `docs/captures/06_Zeppelin/` et sont ignorés par Git.

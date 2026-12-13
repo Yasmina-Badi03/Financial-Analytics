@@ -12,8 +12,8 @@ Preliminary studies retained:
 - stock_news_sample.csv: first 10,000 rows of External, recounted locally.
 - nasdaq_news_sample.csv: first 10,000 rows of nasdaq_exteral_data.csv, recounted locally.
 - Nasdaq comparison source: https://huggingface.co/datasets/Zihan1004/FNSPID/blob/main/Stock_news/nasdaq_exteral_data.csv
-- notebooks/00_extract_news_sample.ipynb: partial extraction with Requests and Pandas.
-- notebooks/02_stock_news_eda.ipynb: exploratory analysis of the local samples.
-- notebooks/04_remote_news_eda.ipynb: remote-read test and benchmark of 50,000 rows per source.
+- notebooks/EDA Jupyter/00_extract_news_sample.ipynb: partial extraction with Requests and Pandas.
+- notebooks/EDA Jupyter/02_stock_news_eda.ipynb: exploratory analysis of the local samples.
+- notebooks/EDA Jupyter/04_remote_news_eda.ipynb: remote-read test and benchmark of 50,000 rows per source.
 
 Final use: classify sentiment from External headlines and aggregate sentiment by trading session.

@@ -2,7 +2,7 @@
 
 ## Chemins HDFS par contexte
 
-Les chemins ci-dessous illustrent le scénario final sous `/datalake/final`. Pour un autre contexte, remplacer ce préfixe par `/datalake/pilots/<identifiant>`, `/datalake/development` ou `/datalake/demo`. Chaque contexte regroupe ses couches, ses modèles et ses checkpoints. Bronze place les checkpoints dans `checkpoints/bronze/market_data` et `checkpoints/bronze/financial_news` sous la racine choisie.
+Les chemins des couches Medallion illustrent le scénario final sous `/datalake/final`. Pour un autre contexte, remplacer ce préfixe par `/datalake/pilots/<identifiant>`, `/datalake/development` ou `/datalake/demo`. Chaque contexte regroupe ses couches et ses checkpoints. Bronze place les checkpoints dans `checkpoints/bronze/market_data` et `checkpoints/bronze/financial_news` sous la racine choisie. Le corpus, les artefacts ML et les modèles utilisent des répertoires communs aux contextes sous `/datalake/ml/` et `/datalake/models/`.
 
 ## Convention commune aux messages Kafka et à Bronze
 
@@ -336,7 +336,7 @@ Les fichiers exploités sont :
 
 Les fichiers de consensus constituent des sous-ensembles du corpus initial et ne doivent pas être concaténés comme des observations indépendantes.
 
-L'approche proposée consiste à enrichir chaque observation du dataset principal avec le niveau de consensus le plus élevé identifié parmi les fichiers d'annotation.
+La préparation enrichit chaque observation du dataset principal avec le niveau de consensus le plus élevé identifié parmi les fichiers d'annotation.
 
 | Niveau de consensus | agreement_level | sample_weight |
 |---|---|---|
@@ -345,7 +345,7 @@ L'approche proposée consiste à enrichir chaque observation du dataset principa
 | Plus de 75 % | 75 | 0.75 |
 | 100 % | 100 | 1.00 |
 
-Le poids représente un coefficient de confiance proposé pour l'entraînement et non une mesure exacte de l'accord individuel des annotateurs.
+Ce coefficient pondère l’observation selon le seuil du sous-ensemble de consensus le plus élevé auquel elle appartient.
 
 ### 3.3. Schéma standardisé
 
@@ -419,34 +419,17 @@ Exemple illustratif :
 | 100 | 2 259 |
 | Total | 4 838 |
 
-Ces résultats constituent des valeurs de référence à reproduire et à vérifier lors de l'implémentation du pipeline de préparation.
+Le pipeline de préparation a reproduit ces valeurs. Le notebook Zeppelin a confirmé les dimensions, les distributions et les contrôles du corpus relu depuis HDFS. [Vérifications du corpus](../report/journal_realisation.md#préparation-du-corpus-financial-phrasebank)
 
 ### 3.7. Préparation pour Spark ML
 
-Les transformations textuelles proposées sont :
+Le pipeline classique retenu applique une tokenisation, un filtre de mots fréquents qui conserve les négations, des unigrammes et des n-grammes, puis une représentation TF. L’approche FinBERT calcule un vecteur contextuel de 768 dimensions avec le checkpoint préentraîné gelé. Les deux approches encodent les classes de sentiment en `0` pour `negative`, `1` pour `neutral` et `2` pour `positive`.
 
-- Tokenisation.
-- Normalisation de la casse.
-- Suppression contrôlée des mots non significatifs.
-- Conservation des négations.
-- Vectorisation des textes avec TF-IDF.
-- Encodage numérique des classes de sentiment.
-
-Les transformations nécessitant un apprentissage doivent être ajustées exclusivement sur les données d'entraînement.
-
-Les champs `agreement_level` et `sample_weight` ne doivent pas être intégrés dans le vecteur des caractéristiques prédictives.
-
-Le champ `sample_weight` sera utilisé comme poids d'observation pendant l'entraînement, notamment à travers le paramètre `weightCol` des modèles compatibles.
+Ajuster les transformations apprises et les classificateurs sur Train. Réserver `agreement_level` et `sample_weight` aux expériences de pondération à l’entraînement. Le modèle FinBERT retenu utilise des poids uniformes. [Transformations et expériences](sentiment_modeling.md)
 
 ### 3.8. Stratégie expérimentale
 
-Les modèles envisagés sont :
-
-- Logistic Regression.
-- Naive Bayes.
-- Random Forest.
-
-Pour chaque modèle, quatre stratégies seront comparées :
+L’approche classique a comparé Logistic Regression, Naive Bayes et Random Forest. La première série a utilisé quatre stratégies de pondération.
 
 | Expérience | Stratégie |
 |---|---|
@@ -455,49 +438,34 @@ Pour chaque modèle, quatre stratégies seront comparées :
 | E3 | Pondération par classe de sentiment |
 | E4 | Combinaison des poids de consensus et des poids de classe |
 
-Cette approche permettra d'évaluer l'apport réel du consensus et de la correction du déséquilibre des classes.
+L’approche FinBERT a comparé cinq configurations Spark ML sur les mêmes affectations, avec des variantes LR et Random Forest. [Configurations et sélection](sentiment_modeling.md)
 
 ### 3.9. Protocole d'évaluation
 
-La répartition proposée du dataset est :
+La répartition déterministe et stratifiée a produit 3 385 observations Train, 726 Validation et 727 Test, sans texte commun entre les ensembles. Les deux approches relisent les mêmes affectations. Les poids de classe utilisent uniquement les données de Train.
 
-- 70 % pour l'entraînement.
-- 15 % pour la validation.
-- 15 % pour le test final.
-
-La répartition devra préserver autant que possible la distribution des classes et empêcher qu'un même texte apparaisse dans plusieurs ensembles.
-
-Les poids de classe seront calculés uniquement à partir des données d'entraînement.
-
-Les métriques d'évaluation seront :
-
-- Accuracy.
-- Precision par classe.
-- Recall par classe.
-- F1-score par classe.
-- Macro F1-score.
-- Weighted F1-score.
-- Matrice de confusion.
-
-Le Macro F1-score constituera la métrique principale de sélection du meilleur modèle en raison du déséquilibre des classes.
-
-Le meilleur modèle sera sélectionné sur l'ensemble de validation, puis évalué sur l'ensemble de test indépendant.
+Le macro-F1 de Validation guide la sélection, avec l’accuracy comme critère secondaire. L’évaluation de Test rapporte l’accuracy, les métriques par classe, leurs moyennes macro et les matrices de confusion. [Résultats de Test](sentiment_modeling.md#résultats-de-test)
 
 ### 3.10. Stockage et reproductibilité
 
-| Élément | Emplacement proposé |
+| Élément | Emplacement |
 |---|---|
 | Données originales | datasets/sentiment_training/ |
-| Script de préparation | src/ml/ |
-| Dataset préparé | /datalake/final/silver/sentiment_training |
-| Modèle entraîné | /datalake/final/models/sentiment_classifier |
-| Notebook Zeppelin | notebooks/zeppelin/ |
+| Script de préparation | `src/ml/prepare_sentiment_training.py` |
+| Parquet préparé localement | `datasets/prepared/sentiment_training.parquet` |
+| Corpus d’entraînement dans HDFS | `/datalake/ml/sentiment_training/sentiment_training.parquet` |
+| Affectations Train, Validation et Test (CSV) | `/datalake/ml/contextual_split/` |
+| Checkpoint FinBERT préentraîné | `/datalake/ml/pretrained_cache/` |
+| Embeddings de PhraseBank (Parquet) | `/datalake/ml/finbert_embeddings_v1/` |
+| Pipeline de référence `FINAL_T9` | `/datalake/models/sentiment_classifier/` |
+| Pipeline retenu FinBERT + Spark ML | `/datalake/models/finbert_sparkml_v1/` |
+| Exports Zeppelin avec sorties | `notebooks/zeppelin/` |
 
 **Format du dataset préparé :** Apache Parquet.
 
 **Format du modèle :** Spark ML PipelineModel.
 
-La préparation des données d'entraînement sera réalisée en mode batch, indépendamment de l'ingestion Kafka des actualités et des données boursières.
+La préparation du corpus s’exécute en batch, indépendamment de l’ingestion Kafka des actualités et des données boursières.
 
 Les données originales ne devront pas être modifiées.
 
@@ -507,27 +475,19 @@ Les données originales ne devront pas être modifiées.
 - Une annotation présentant un consensus élevé n'est pas nécessairement toujours correcte.
 - Le rapprochement des textes présentant des différences d'encodage doit être vérifié.
 - Le déséquilibre des classes peut favoriser la classe majoritaire.
-- La compatibilité de la pondération avec les modèles Spark ML devra être testée.
-- Les phrases de Financial PhraseBank peuvent présenter des différences linguistiques avec les titres d'actualités financières.
-- L'amélioration des performances grâce à la pondération devra être démontrée expérimentalement.
+- L’intérêt de la pondération dépend du modèle et de la représentation. La meilleure configuration FinBERT observée utilise des poids uniformes.
+- Le Test est issu de Financial PhraseBank. Vérifier le transfert sur des titres FNSPID annotés avant d’interpréter les agrégats Gold.
 
 ## 4. Contrat des prédictions du sentiment (Sentiment Prediction)
 
 ### 4.1. Sources de données
 
 - Actualités financières nettoyées et standardisées dans la couche Silver.
-- Meilleur modèle de classification du sentiment entraîné et sélectionné dans Zeppelin.
-- Pipeline Spark ML sauvegardé après la phase d'évaluation.
+- Pipeline FinBERT + Spark ML `LR_unweighted` entraîné, évalué et rechargé dans Zeppelin.
 
 ### 4.2. Mode de traitement
 
-La prédiction sera réalisée à partir des actualités disponibles dans la couche Silver.
-
-Le pipeline Spark ML sauvegardé sera chargé afin d'appliquer les mêmes transformations textuelles que celles utilisées pendant l'entraînement.
-
-Le champ `title` constituera l'entrée principale du modèle.
-
-Le modèle ne sera pas réentraîné à chaque ingestion de nouvelles actualités.
+La future prédiction chargera le pipeline complet et fournira le champ Silver `title` dans sa colonne d’entrée `text`. Le pipeline produira le vecteur FinBERT et appliquera le classificateur sauvegardé. Renseigner `model_version` avec `finbert_sparkml_v1` pour ces prédictions. L’inférence réutilisera les paramètres sauvegardés.
 
 ### 4.3. Schéma standardisé
 
@@ -543,7 +503,7 @@ Le modèle ne sera pas réentraîné à chaque ingestion de nouvelles actualité
 | source | StringType | Non | Fournisseur des données |
 | predicted_sentiment | StringType | Non | Classe de sentiment prédite |
 | sentiment_score | IntegerType | Non | Score numérique du sentiment |
-| confidence | DoubleType | Non | Probabilité estimée de la classe prédite |
+| confidence | DoubleType | Non | Probabilité non calibrée renvoyée pour la classe prédite |
 | model_version | StringType | Non | Version du modèle utilisé |
 | prediction_timestamp | TimestampType | Non | Date et heure de prédiction en UTC |
 
@@ -580,7 +540,7 @@ Exemple fictif d'une actualité classifiée par le modèle :
   "predicted_sentiment": "positive",
   "sentiment_score": 1,
   "confidence": 0.92,
-  "model_version": "v1",
+  "model_version": "finbert_sparkml_v1",
   "prediction_timestamp": "2026-12-07T11:00:00Z"
 }
 ```
@@ -603,7 +563,7 @@ Exemple fictif d'une actualité classifiée par le modèle :
 | Élément | Chemin HDFS |
 |---|---|
 | Actualités nettoyées | /datalake/final/silver/financial_news |
-| Modèle entraîné | /datalake/final/models/sentiment_classifier |
+| Pipeline FinBERT retenu | `/datalake/models/finbert_sparkml_v1/` |
 | Actualités enrichies | /datalake/final/silver/sentiment_predictions |
 
 **Format de stockage :** Apache Parquet.
