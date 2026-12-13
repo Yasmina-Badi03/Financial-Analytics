@@ -1,19 +1,37 @@
 # Financial Analytics — Contrats de données
 
+## Chemins HDFS par contexte
+
+Les chemins ci-dessous illustrent le scénario final sous `/datalake/final`. Pour un autre contexte, remplacer ce préfixe par `/datalake/pilots/<identifiant>`, `/datalake/development` ou `/datalake/demo`. Chaque contexte regroupe ses couches et ses checkpoints. Bronze place les checkpoints dans `checkpoints/bronze/market_data` et `checkpoints/bronze/financial_news` sous la racine choisie.
+
+Pour Silver, utiliser la même racine HDFS explicite pour Market et News. Les futures prédictions, agrégations et jointures utiliseront les tables du même contexte. Les exécutions Silver sont validées sur Pilote et Développement. Final et Démonstration restent à valider. [Contextes Silver](silver_setup.md#contextes-dexécution)
+
+La référence en vigueur pour le corpus d’entraînement et le stockage des modèles est le contrat de la branche `feature/machine-learning` au commit `8ee9d45`. Les emplacements ML des sections 3 et 4 ci-dessous correspondent au cadrage historique.
+
+## Convention commune aux messages Kafka et à Bronze
+
+Le pipeline historique utilise les CSV locaux de prix FNSPID et le fichier distant `All_external.csv` de FNSPID. L’enveloppe JSON UTF‑8 contient `symbol`, `source`, `ingestion_timestamp` en UTC et `raw_payload` de type objet JSON. Le symbole standardisé sert de clé Kafka.
+
+- **Prix locaux** : `source_file` indique le nom du CSV et `source_line` la première ligne physique de l’enregistrement, en comptant l’en-tête.
+- **Actualités distantes** : l’enveloppe cible associe `source_file`, une référence publique `source_uri`, une révision `source_revision` et un rang d’enregistrement `source_record` stable avant filtrage, numéroté à partir de 1 hors en-tête. Conserver `source_line` lorsqu’il est disponible. Vérifier au pilote la disponibilité d’une révision fixe et l’identification du même enregistrement lors d’un rejeu.
+- **Cellules CSV** : conserver intégralement les noms et valeurs sources dans `raw_payload`, dont les chaînes vides, les champs multilignes et les variantes de résumé. Une cellule finale absente reste absente.
+- **Bronze** : Spark Structured Streaming écrit en Parquet dans HDFS. Conserver la valeur Kafka originale, la clé, le topic, la partition, l’offset, l’horodatage Kafka et la provenance. Exposer `raw_payload` intégralement sous forme de texte JSON. Si le décodage échoue, conserver la valeur originale et comptabiliser l’échec. Prévoir des checkpoints HDFS distincts par flux et séparer le pilote du parcours complet.
+- **Silver** : convertir les types, sélectionner les colonnes métier, traiter les valeurs manquantes, contrôler et dédupliquer. Un prix, une date ou un volume inutilisable reste conservé pendant l’ingestion. L’analyse approfondie se fait avec Spark SQL sur les données ingérées.
+- **Erreurs techniques** : journaliser et comptabiliser les erreurs de lecture, de structure CSV, de clé, de sérialisation et de livraison, avec une référence à l’origine lorsque possible. Le sérialiseur actuel refuse les nombres JSON non finis et préserve les chaînes sources comme `"NaN"`. Il signale les messages dépassant 900 000 octets (clé et valeur UTF‑8), sans tronquer les données. Contrôler les limites effectives, les confirmations Kafka et la reprise pendant le pilote.
+
 ## 1. Contrat des données boursières (Market Data)
 
-### 1.1. Sources de données
+### 1.1. Source de données
 
-- **FNSPID :** données historiques journalières des marchés boursiers.
-- **Twelve Data API :** données boursières journalières récentes.
+FNSPID fournit les prix journaliers historiques. Le producer lit progressivement les CSV présents dans `datasets/stock_price/full_history/`. La lecture par nom de colonne prend en charge les deux ordres d’en-tête observés.
 
 ### 1.2. Configuration Kafka
 
 - **Topic :** `market-data`
-- **Format des messages :** JSON
+- **Format des messages :** objet JSON UTF‑8. La clé Kafka est la valeur standardisée du champ `symbol`, encodée en UTF‑8.
 - **Clé du message :** symbole boursier
 - **Granularité des données :** journalière
-- **Modes d'ingestion :** rejeu des données historiques et collecte périodique via API.
+- **Mode d'ingestion :** rejeu borné ou complet des observations historiques.
 
 ### 1.3. Schéma standardisé de la couche Silver
 
@@ -32,41 +50,47 @@
 
 **Clé métier :** `(symbol, date)`
 
-### 1.4. Correspondance entre les sources
+### 1.4. Correspondance entre FNSPID et Silver
 
-| Champ standardisé | FNSPID | Twelve Data |
-|---|---|---|
-| symbol | Nom du fichier CSV | meta.symbol |
-| date | date | datetime |
-| open | open | open |
-| high | high | high |
-| low | low | low |
-| close | close | close |
-| volume | volume | volume |
-| adjusted_close | adj close | null |
-| source | fnspid | twelve_data |
-| ingestion_timestamp | Généré automatiquement | Généré automatiquement |
+| Champ standardisé | Origine |
+|---|---|
+| symbol | Nom du fichier CSV |
+| date | `raw_payload.date` |
+| open | `raw_payload.open` |
+| high | `raw_payload.high` |
+| low | `raw_payload.low` |
+| close | `raw_payload.close` |
+| volume | `raw_payload.volume` |
+| adjusted_close | `raw_payload["adj close"]` |
+| source | Enveloppe Kafka, `fnspid` |
+| ingestion_timestamp | Métadonnée UTC ajoutée par le producer |
 
 ### 1.5. Exemple de message Kafka
 
-Exemple illustratif d'un message JSON contenant des valeurs boursières fictives :
+Exemple d'une observation historique FNSPID. Les cellules sont transportées sous forme de chaînes et `adj close` garde son nom source.
 
 ```json
 {
   "symbol": "AAPL",
-  "date": "2026-12-04",
-  "open": 230.50,
-  "high": 234.20,
-  "low": 229.80,
-  "close": 232.70,
-  "volume": 45230000,
-  "adjusted_close": null,
-  "source": "twelve_data",
-  "ingestion_timestamp": "2026-12-07T10:00:00Z"
+  "source": "fnspid",
+  "source_file": "AAPL.csv",
+  "source_line": 2,
+  "ingestion_timestamp": "2026-12-11T10:00:00.000Z",
+  "raw_payload": {
+    "date": "2023-12-28",
+    "open": "194.13999938964844",
+    "high": "194.6600036621093",
+    "low": "193.1699981689453",
+    "close": "193.5800018310547",
+    "adj close": "193.5800018310547",
+    "volume": "34014500"
+  }
 }
 ```
 
-### 1.6. Règles de qualité des données
+Avec une sélection par période, le producer compare les dates ISO valides à des bornes inclusives. Une date absente, vide ou invalide ne permet pas de conclure que l’observation est hors période. Elle est donc conservée et comptée séparément dans le bilan. La date d’origine reste dans `raw_payload`.
+
+### 1.6. Règles de qualité des données dans Silver
 
 - Vérifier que les symboles boursiers sont non vides et standardisés.
 - Vérifier la validité des dates.
@@ -76,8 +100,9 @@ Exemple illustratif d'un message JSON contenant des valeurs boursières fictives
 - Vérifier que le volume est un entier positif ou nul.
 - Identifier les observations ayant un volume nul sans les supprimer automatiquement.
 - Autoriser les valeurs nulles pour `adjusted_close` lorsque cette information est indisponible.
+- Convertir les clôtures ajustées invalides à `null` et les comptabiliser. Isoler les prix hors séance NYSE sous le motif `outside_nyse_session` pour le lot de développement.
 - Identifier les doublons à partir de la clé métier `(symbol, date)`.
-- Définir une règle de priorité entre les sources en cas de valeurs contradictoires.
+- Entre lignes valides de même clé, retenir celle dont l’horodatage d’ingestion producteur est le plus récent. Départager les égalités par l’horodatage Kafka, la partition et l’offset décroissants. Signaler les contradictions de valeurs OHLCV ou de clôture ajustée après conversion.
 - Isoler et comptabiliser les enregistrements invalides.
 - Prendre en considération les conventions d'ajustement des prix et les divisions d'actions (stock splits) avant de calculer les rendements boursiers.
 
@@ -85,15 +110,17 @@ Exemple illustratif d'un message JSON contenant des valeurs boursières fictives
 
 | Couche | Responsabilité | Chemin HDFS |
 |---|---|---|
-| Bronze | Conservation des données reçues et des informations relatives à leur provenance | /datalake/bronze/market_data |
-| Silver | Nettoyage, validation, standardisation et déduplication | /datalake/silver/market_data |
-| Gold | Enrichissement des données boursières par les indicateurs de sentiment financier | /datalake/gold/financial_analytics |
+| Bronze | Conservation des données reçues et des informations relatives à leur provenance | /datalake/final/bronze/market_data |
+| Silver | Nettoyage, validation, standardisation et déduplication | /datalake/final/silver/market_data |
+| Gold | Enrichissement des données boursières par les indicateurs de sentiment financier | /datalake/final/gold/financial_analytics |
 
 **Format de stockage :** Apache Parquet.
 
 **Stratégie de partitionnement Silver :** partitionnement par année et par mois, à partir de la date de la séance boursière.
 
 Ce partitionnement vise à limiter la multiplication des petits fichiers Parquet tout en permettant des requêtes filtrées par date.
+
+Les rejets Parquet conservent leur provenance Bronze, leur type et leur motif sous `silver/rejected/market_data`. Le bilan JSON est écrit sous `silver/_quality/market_data`. Ces chemins sont relatifs au contexte. Silver News utilise les prix Silver du même contexte pour ses mesures de couverture. [Exécution et reprise Silver](silver_setup.md)
 
 ### 1.8. Indicateurs de qualité des données
 
@@ -111,33 +138,32 @@ Le pipeline de traitement de la couche Silver devra calculer les indicateurs sui
 - Nombre de prix de clôture ajustés manquants.
 - Nombre de symboles boursiers distincts.
 - Couverture temporelle des données.
-- Nombre de séances boursières manquantes.
+- Nombre de séances NYSE manquantes entre les bornes observées de chaque symbole.
 
 Ces indicateurs devront être calculés sur l'ensemble des données réellement ingérées, et non uniquement sur les échantillons utilisés pendant l'analyse exploratoire.
 
 ### 1.9. Limites et points de vigilance
 
-- Les données historiques et les données récentes peuvent présenter des couvertures temporelles différentes.
-- Les périodes manquantes entre les deux sources ne doivent pas être considérées comme des périodes couvertes.
-- Les limites de requêtes imposées par les API doivent être respectées.
-- Les conventions d'ajustement des prix peuvent différer selon les fournisseurs.
-- Les règles de priorité entre les sources devront être validées avant la fusion des observations communes.
+- La couverture dépend des CSV locaux et peut présenter des interruptions.
+- Le pilote utilisera un filtre explicite. Sans filtre de symboles, Market couvre tous les CSV disponibles.
+- Prendre en compte les opérations sur titres et les conventions d’ajustement avant de calculer les rendements.
+- Mesurer la couverture commune avec les actualités effectivement ingérées.
 
 ## 2. Contrat des actualités financières (Financial News)
 
-### 2.1. Sources de données
+### 2.1. Source de données
 
-- **FNSPID — All_external.csv :** actualités financières historiques contenant principalement les titres des articles.
-- **FNSPID — nasdaq_exteral_data.csv :** actualités financières historiques contenant les titres, les articles et leurs résumés.
-- **Finnhub API :** actualités financières récentes collectées périodiquement.
+FNSPID — `All_external.csv` est l’unique source d’actualités. Le producer cible lit progressivement le fichier distant via HTTPS depuis Hugging Face, avec une mémoire bornée et sans enregistrer de copie intégrale sur le disque. Le notebook a démontré la faisabilité sur des préfixes bornés. Le producer distant et sa reprise restent à valider.
+
+Le symbole provient de `Stock_symbol`. Une clé inutilisable est une erreur technique à signaler avec sa provenance. Avec un filtre temporel, conserver et comptabiliser séparément les dates absentes ou illisibles. Conserver le titre, la date, les métadonnées et toutes les autres cellules dans `raw_payload`.
 
 ### 2.2. Configuration Kafka
 
 - **Topic :** `financial-news`
-- **Format des messages :** JSON
+- **Format des messages :** objet JSON UTF‑8. La clé Kafka est la valeur standardisée du champ `symbol`, encodée en UTF‑8.
 - **Clé du message :** symbole boursier
-- **Fréquence :** variable selon la publication des actualités.
-- **Modes d'ingestion :** rejeu des données historiques et collecte périodique via API.
+- **Rythme :** rejeu historique selon le débit et le périmètre retenus.
+- **Mode d'ingestion :** rejeu borné ou complet des observations historiques.
 
 ### 2.3. Schéma standardisé de la couche Silver
 
@@ -159,51 +185,64 @@ Ces indicateurs devront être calculés sur l'ensemble des données réellement 
 
 En l'absence d'URL, une clé alternative basée sur le symbole, le titre normalisé et la date de publication sera utilisée.
 
-### 2.4. Correspondance entre les sources
+Les deux formes de clé sont distinguées dans une structure typée. La normalisation utilisée pour la clé de repli applique une mise en minuscules et supprime les espaces aux extrémités. Le titre Silver garde sa casse. Les gagnants suivent le même ordre de provenance que Market. Les contradictions comparent notamment les dates, les horodatages et la position des champs facultatifs.
 
-| Champ standardisé | FNSPID | Finnhub |
-|---|---|---|
-| symbol | Stock_symbol | related |
-| published_at | Date, si heure disponible | datetime |
-| publication_date | Dérivée de Date | Dérivée de datetime |
-| trading_date | Calculé dans Silver | Calculé dans Silver |
-| title | Article_title | headline |
-| url | Url | url |
-| publisher | Publisher | source |
-| article | Article | null |
-| summary | Résumés disponibles | summary |
-| source | fnspid_external ou fnspid_nasdaq | finnhub |
-| ingestion_timestamp | Généré automatiquement | Généré automatiquement |
+### 2.4. Correspondance entre External et Silver
 
-Le choix du résumé FNSPID à utiliser sera défini lors de l'implémentation. Les différentes versions originales seront conservées dans Bronze.
+| Champ standardisé | Origine |
+|---|---|
+| symbol | `raw_payload.Stock_symbol` et clé Kafka |
+| published_at | `raw_payload.Date` lorsque l’heure est connue |
+| publication_date | Dérivée de `raw_payload.Date` |
+| trading_date | Calculé dans Silver selon le calendrier boursier |
+| title | `raw_payload.Article_title` |
+| url | `raw_payload.Url` |
+| publisher | `raw_payload.Publisher` |
+| article | `raw_payload.Article` si renseigné |
+| summary | Première valeur non vide parmi `Lsa_summary`, `Luhn_summary`, `Textrank_summary` et `Lexrank_summary`, dans cet ordre |
+| source | Enveloppe Kafka, `fnspid_external` |
+| ingestion_timestamp | Métadonnée UTC ajoutée par le producer |
+
+Silver établit la projection métier. Le titre constitue l’entrée du modèle. Bronze conserve également toutes les variantes de résumé.
 
 ### 2.5. Exemple de message Kafka
 
-Exemple illustratif contenant une actualité fictive :
+Exemple de l’enveloppe cible. La révision et les données sont fictives.
 
 ```json
 {
   "symbol": "AAPL",
-  "published_at": "2026-12-04T14:30:00Z",
-  "publication_date": "2026-12-04",
-  "title": "Apple reports strong quarterly revenue growth",
-  "url": "https://example.com/apple-financial-news",
-  "publisher": "Example Financial News",
-  "article": null,
-  "summary": "Apple reports an increase in quarterly revenue.",
-  "source": "finnhub",
-  "ingestion_timestamp": "2026-12-07T10:00:00Z"
+  "source": "fnspid_external",
+  "source_file": "All_external.csv",
+  "source_uri": "https://huggingface.co/datasets/Zihan1004/FNSPID",
+  "source_revision": "revision-exemple",
+  "source_record": 1,
+  "source_line": 2,
+  "ingestion_timestamp": "2026-12-11T10:00:00.000Z",
+  "raw_payload": {
+    "Date": "2023-12-28 14:30:00 UTC",
+    "Article_title": "Apple releases its quarterly results",
+    "Stock_symbol": "AAPL",
+    "Url": "https://example.com/apple-results",
+    "Publisher": "Example Financial News",
+    "Author": "",
+    "Article": "",
+    "Lsa_summary": "",
+    "Luhn_summary": "",
+    "Textrank_summary": "",
+    "Lexrank_summary": ""
+  }
 }
 ```
 
-Le champ `trading_date` sera calculé ultérieurement dans la couche Silver.
+Silver convertit les horodatages et calcule `publication_date` et `trading_date`.
 
-### 2.6. Règles de qualité des données
+### 2.6. Règles de qualité des données dans Silver
 
 - Vérifier que les symboles boursiers sont non vides et standardisés.
 - Vérifier que les titres sont présents et non vides.
 - Vérifier la validité des dates de publication.
-- Convertir les timestamps Unix de Finnhub en timestamps UTC.
+- Interpréter le champ `Date`, y compris son suffixe `UTC`, lorsque l’heure est connue.
 - Harmoniser les fuseaux horaires.
 - Ne pas inventer une heure de publication lorsqu'elle est indisponible.
 - Supprimer les espaces inutiles dans les champs textuels.
@@ -218,12 +257,13 @@ Le champ `trading_date` sera calculé ultérieurement dans la couche Silver.
 
 Pour le périmètre des marchés américains, le fuseau horaire de référence sera `America/New_York`.
 
-Les règles d'alignement proposées sont les suivantes :
+Les règles d’alignement Silver sont les suivantes :
 
-- Une actualité publiée avant ou pendant une séance boursière est associée à cette séance.
+- Pour une heure fiable, conserver l’instant en UTC et calculer `publication_date` dans `America/New_York`. Une publication antérieure à l’ouverture ou pendant la séance est associée à cette séance, clôture incluse.
 - Une actualité publiée après la clôture est associée à la prochaine séance.
 - Une actualité publiée pendant un week-end ou un jour férié est associée à la prochaine séance ouverte.
-- Une actualité dont seule la date est connue est traitée selon une convention spécifique, sans supposer une heure de publication.
+- Pour une date seule ou un minuit conventionnel FNSPID External, conserver la date civile source et `published_at = null`. Associer la première séance ouverte à partir de cette date.
+- Une heure inutilisable ou dépourvue de fuseau explicite hors convention est isolée avec le motif `invalid_publication_time`.
 - Les jours fériés et les séances exceptionnelles doivent être pris en compte à partir d'un calendrier boursier adapté.
 - Les actualités sans séance identifiable doivent être conservées et comptabilisées.
 
@@ -235,7 +275,7 @@ Le champ `title` constituera l'entrée principale des modèles de classification
 
 Ce choix repose sur les observations suivantes :
 
-- Les titres sont disponibles dans les différentes sources étudiées.
+- Les titres sont présents dans l’export External.
 - Le contenu intégral des articles n'est pas systématiquement disponible.
 - Financial PhraseBank contient principalement des textes financiers courts.
 
@@ -247,13 +287,15 @@ Les transformations textuelles devront préserver les négations et les informat
 
 | Couche | Responsabilité | Chemin HDFS |
 |---|---|---|
-| Bronze | Conservation des actualités reçues et des informations originales | /datalake/bronze/financial_news |
-| Silver | Nettoyage, standardisation, déduplication et alignement temporel | /datalake/silver/financial_news |
-| Gold | Agrégation des sentiments et enrichissement des données boursières | /datalake/gold/financial_analytics |
+| Bronze | Conservation des actualités reçues et des informations originales | /datalake/final/bronze/financial_news |
+| Silver | Nettoyage, standardisation, déduplication et alignement temporel | /datalake/final/silver/financial_news |
+| Gold | Agrégation des sentiments et enrichissement des données boursières | /datalake/final/gold/financial_analytics |
 
 **Format de stockage :** Apache Parquet.
 
 **Stratégie de partitionnement Silver :** année et mois dérivés de la date de publication.
+
+Silver Market doit être publié avant Silver News dans le même contexte. Les rejets Parquet sont écrits sous `silver/rejected/financial_news` et le bilan JSON sous `silver/_quality/financial_news`. Les actualités valides sans correspondance avec Market restent dans Silver. [Exécution et reprise Silver](silver_setup.md)
 
 ### 2.10. Indicateurs de qualité des données
 
@@ -264,6 +306,7 @@ Le pipeline devra calculer les indicateurs suivants :
 - Nombre de titres manquants.
 - Nombre de symboles manquants.
 - Nombre de dates invalides.
+- Nombre d’heures de publication invalides ou indéterminées.
 - Nombre de doublons.
 - Taux de valeurs manquantes par champ.
 - Nombre d'actualités par source.
@@ -277,14 +320,10 @@ Ces indicateurs seront calculés sur les données réellement ingérées et trai
 
 ### 2.11. Limites et points de vigilance
 
-- Les échantillons utilisés pendant l'analyse exploratoire ne sont pas nécessairement représentatifs du dataset complet.
-- La disponibilité des articles et des résumés varie selon les sources.
-- Les périodes historiques et récentes peuvent présenter des interruptions.
-- Les limites de requêtes de Finnhub doivent être respectées.
-- Les conventions temporelles des sources historiques doivent être vérifiées.
-- Les modèles entraînés sur Financial PhraseBank devront être évalués pour vérifier leur capacité à classifier les titres d'actualités.
-- Une association entre sentiment financier et variation boursière ne constitue pas une preuve de causalité.
-
+- Les mesures sur les premières lignes d’External décrivent un préfixe. Recalculer la couverture sur les actualités réellement ingérées.
+- Mesurer la disponibilité du corps et des résumés dans Bronze ou Silver.
+- Suivre les interruptions réseau, les reprises, les dates sans heure fiable et les séances sans prix correspondant.
+- Évaluer le modèle Financial PhraseBank sur les titres d’External. Une association entre sentiment et variation boursière ne démontre pas une causalité.
 
 ## 3. Contrat des données d'entraînement du sentiment (Sentiment Training)
 
@@ -463,8 +502,8 @@ Le meilleur modèle sera sélectionné sur l'ensemble de validation, puis évalu
 |---|---|
 | Données originales | datasets/sentiment_training/ |
 | Script de préparation | src/ml/ |
-| Dataset préparé | /datalake/silver/sentiment_training |
-| Modèle entraîné | /datalake/models/sentiment_classifier |
+| Dataset préparé | /datalake/final/silver/sentiment_training |
+| Modèle entraîné | /datalake/final/models/sentiment_classifier |
 | Notebook Zeppelin | notebooks/zeppelin/ |
 
 **Format du dataset préparé :** Apache Parquet.
@@ -545,12 +584,12 @@ Exemple fictif d'une actualité classifiée par le modèle :
 {
   "news_id": "example_news_001",
   "symbol": "AAPL",
-  "published_at": "2026-12-04T14:30:00Z",
-  "publication_date": "2026-12-04",
-  "trading_date": "2026-12-04",
+  "published_at": "2023-12-28T14:30:00Z",
+  "publication_date": "2023-12-28",
+  "trading_date": "2023-12-28",
   "title": "Apple reports strong quarterly revenue growth",
   "url": "https://example.com/apple-financial-news",
-  "source": "finnhub",
+  "source": "fnspid_external",
   "predicted_sentiment": "positive",
   "sentiment_score": 1,
   "confidence": 0.92,
@@ -576,9 +615,9 @@ Exemple fictif d'une actualité classifiée par le modèle :
 
 | Élément | Chemin HDFS |
 |---|---|
-| Actualités nettoyées | /datalake/silver/financial_news |
-| Modèle entraîné | /datalake/models/sentiment_classifier |
-| Actualités enrichies | /datalake/silver/sentiment_predictions |
+| Actualités nettoyées | /datalake/final/silver/financial_news |
+| Modèle entraîné | /datalake/final/models/sentiment_classifier |
+| Actualités enrichies | /datalake/final/silver/sentiment_predictions |
 
 **Format de stockage :** Apache Parquet.
 
@@ -605,7 +644,7 @@ Les prédictions constituent un enrichissement intermédiaire des actualités av
 - Une probabilité élevée ne garantit pas une prédiction correcte.
 - Les probabilités produites par le modèle ne sont pas nécessairement calibrées.
 - Le modèle peut présenter des biais liés au déséquilibre des classes d'entraînement.
-- Les performances peuvent varier selon les sources d'actualités.
+- Les performances peuvent varier selon la période et la nature des titres d’External.
 - Le score de sentiment ne représente pas directement une prévision de variation du prix d'une action.
 - Les agrégations devront utiliser une version déterminée du modèle afin d'éviter de comptabiliser plusieurs prédictions pour une même actualité.
 ## 5. Contrat d'agrégation journalière du sentiment (Daily Sentiment)
@@ -614,7 +653,7 @@ Les prédictions constituent un enrichissement intermédiaire des actualités av
 
 Les actualités financières enrichies par les prédictions du modèle de classification du sentiment, disponibles dans la couche Silver.
 
-**Chemin source :** `/datalake/silver/sentiment_predictions`
+**Chemin source :** `/datalake/final/silver/sentiment_predictions`
 
 ### 5.2. Principe d'agrégation
 
@@ -671,7 +710,7 @@ Exemple fictif d'une agrégation journalière :
 ```json
 {
   "symbol": "AAPL",
-  "trading_date": "2026-12-04",
+  "trading_date": "2023-12-28",
   "news_count": 5,
   "positive_count": 3,
   "neutral_count": 1,
@@ -706,8 +745,8 @@ Exemple fictif d'une agrégation journalière :
 
 | Élément | Chemin HDFS |
 |---|---|
-| Prédictions individuelles | /datalake/silver/sentiment_predictions |
-| Agrégations journalières | /datalake/gold/daily_sentiment |
+| Prédictions individuelles | /datalake/final/silver/sentiment_predictions |
+| Agrégations journalières | /datalake/final/gold/daily_sentiment |
 
 **Format de stockage :** Apache Parquet.
 
@@ -733,7 +772,7 @@ Exemple fictif d'une agrégation journalière :
 - Une moyenne calculée à partir d'une seule actualité est moins représentative du volume d'information disponible qu'une moyenne calculée à partir de nombreuses actualités.
 - Les erreurs de classification peuvent affecter les indicateurs agrégés.
 - La probabilité moyenne ne constitue pas une mesure de l'exactitude réelle des prédictions.
-- Les actualités provenant de plusieurs sources peuvent présenter des contenus similaires malgré des URL différentes.
+- Des actualités distinctes d’External peuvent présenter des contenus similaires malgré des URL différentes.
 - Les actualités publiées tardivement peuvent nécessiter la mise à jour des agrégations existantes.
 - Le sentiment moyen ne constitue pas une prévision du rendement boursier.
 ## 6. Contrat d'analyse financière enrichie (Financial Analytics)
@@ -745,8 +784,8 @@ Exemple fictif d'une agrégation journalière :
 
 | Source | Chemin HDFS |
 |---|---|
-| Données boursières | /datalake/silver/market_data |
-| Sentiment journalier | /datalake/gold/daily_sentiment |
+| Données boursières | /datalake/final/silver/market_data |
+| Sentiment journalier | /datalake/final/gold/daily_sentiment |
 
 ### 6.2. Principe d'enrichissement
 
@@ -855,7 +894,7 @@ Exemple illustratif contenant des valeurs fictives :
 ```json
 {
   "symbol": "AAPL",
-  "date": "2026-12-04",
+  "date": "2023-12-28",
   "open": 230.0,
   "high": 235.0,
   "low": 229.0,
@@ -877,7 +916,7 @@ Exemple illustratif contenant des valeurs fictives :
   "negative_ratio": 0.6,
   "avg_confidence": 0.87,
   "has_news": true,
-  "market_source": "twelve_data",
+  "market_source": "fnspid",
   "model_version": "v1",
   "processing_timestamp": "2026-12-07T13:00:00Z"
 }
@@ -891,7 +930,7 @@ Exemple illustratif contenant des valeurs fictives :
 - Vérifier la cohérence des indicateurs financiers calculés.
 - Éviter les divisions par zéro.
 - Vérifier la continuité des séances avant le calcul des rendements.
-- Identifier les interruptions entre les données historiques et récentes.
+- Identifier les lacunes de couverture entre les prix et les actualités historiques.
 - Prendre en compte les opérations sur titres et les conventions d'ajustement des prix.
 - Vérifier la cohérence entre les compteurs d'actualités.
 - Vérifier la cohérence du champ `has_news`.
@@ -902,7 +941,7 @@ Exemple illustratif contenant des valeurs fictives :
 
 ### 6.8. Stockage dans la couche Gold
 
-**Chemin HDFS :** `/datalake/gold/financial_analytics`
+**Chemin HDFS :** `/datalake/final/gold/financial_analytics`
 
 **Format de stockage :** Apache Parquet.
 
@@ -912,13 +951,15 @@ Cette couche constituera la source principale des analyses financières et de l'
 
 ### 6.9. Indexation dans Elasticsearch
 
+Elasticsearch et Kibana seront installés après la réalisation de Gold.
+
 **Nom de l'index :** `financial-daily-analysis`
 
 Chaque document représentera une observation financière enrichie pour un symbole et une séance boursière.
 
 **Identifiant du document :** concaténation du symbole et de la date.
 
-Exemple : `AAPL_2026-12-04`
+Exemple : `AAPL_2023-12-28`
 
 Cet identifiant permettra de mettre à jour les documents existants sans créer de doublons lors des réexécutions.
 

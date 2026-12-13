@@ -1,6 +1,12 @@
+
+# Nom du projet Docker Compose
 name: financial-analytics
 
 services:
+
+  # ==========================================================
+  # JUPYTERLAB - Exploration et analyse des données
+  # ==========================================================
 
   jupyter:
     build:
@@ -9,6 +15,7 @@ services:
 
     image: financial-analytics-python:1.0
     container_name: financial-jupyter
+
     # Charger les variables d'environnement privées
     env_file:
       - .env
@@ -29,6 +36,342 @@ services:
 
     networks:
       - financial-network
+
+  # ==========================================================
+  # KAFKA - Ingestion et transport des données
+  # ==========================================================
+
+  kafka:
+    image: apache/kafka:3.7.2
+    container_name: financial-kafka
+    ports:
+
+      - "127.0.0.1:29092:29092"
+
+    environment:
+
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+      KAFKA_NODE_ID: 1
+
+      # Activation du mode KRaft combiné
+      KAFKA_PROCESS_ROLES: broker,controller
+
+      # Configuration du contrôleur KRaft
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+
+      KAFKA_LISTENERS: "INTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:29092"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka:9092,EXTERNAL://localhost:29092"
+
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT"
+
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+
+      # Configuration des partitions et de la réplication
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_MIN_INSYNC_REPLICAS: 1
+
+      # Désactiver la création automatique des topics
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+
+      # Conservation des messages pendant 72 heures
+      KAFKA_LOG_RETENTION_HOURS: 72
+
+      # Limite de rétention par partition : 512 Mio
+      KAFKA_LOG_RETENTION_BYTES: 536870912
+
+      # Taille des segments de stockage : 128 Mio
+      KAFKA_LOG_SEGMENT_BYTES: 134217728
+
+      # Répertoire de stockage des données Kafka
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+
+      # Limiter la mémoire JVM utilisée par Kafka
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+
+    # Persistance des messages et des métadonnées
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+
+    # Vérifier que le broker est opérationnel
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 60s
+
+    profiles:
+      - ingestion
+
+    networks:
+      - financial-network
+  # ==========================================================
+  # KAFKA INIT - Initialisation automatique des topics
+  # ==========================================================
+
+  kafka-init:
+    image: apache/kafka:3.7.2
+    container_name: financial-kafka-init
+
+    # Attendre que le broker Kafka soit opérationnel
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+    # Monter le script d'initialisation en lecture seule
+    volumes:
+      - ./docker/kafka/init-topics.sh:/scripts/init-topics.sh:ro
+
+    # Exécuter le script d'initialisation
+    entrypoint: ["/bin/bash", "/scripts/init-topics.sh"]
+
+    # Ne pas redémarrer automatiquement après exécution
+    restart: "no"
+
+    profiles:
+      - ingestion
+
+    networks:
+      - financial-network
+
+  # NameNode : gestion des métadonnées HDFS.
+  namenode:
+    image: apache/hadoop:3.3.6
+    container_name: financial-namenode
+    hostname: namenode
+    user: root
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        mkdir -p /data/namenode
+        chown -R hadoop /data/namenode
+        if [ ! -f /data/namenode/current/VERSION ]; then
+          /opt/hadoop/bin/hdfs namenode -format -nonInteractive || exit 1
+        fi
+        exec /opt/hadoop/bin/hdfs namenode
+    environment:
+      HADOOP_HEAPSIZE_MAX: "512m"
+    ports:
+      - "127.0.0.1:9870:9870"
+    volumes:
+      - ./docker/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./docker/hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - namenode-data:/data/namenode
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/hadoop/bin/hdfs dfsadmin -safemode get"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    profiles:
+      - ingestion
+    networks:
+      - financial-network
+
+  # DataNode : stockage physique des blocs HDFS.
+  datanode:
+    image: apache/hadoop:3.3.6
+    container_name: financial-datanode
+    hostname: datanode
+    user: root
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        mkdir -p /data/datanode
+        chown -R hadoop /data/datanode
+        exec /opt/hadoop/bin/hdfs datanode
+    environment:
+      HADOOP_HEAPSIZE_MAX: "512m"
+    depends_on:
+      namenode:
+        condition: service_healthy
+    volumes:
+      - ./docker/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./docker/hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - datanode-data:/data/datanode
+    profiles:
+      - ingestion
+    networks:
+      - financial-network
+
+
+
+
+
+  # Spark Master : coordination des ressources et des applications.
+  spark-master:
+    image: apache/spark:3.5.1
+    container_name: financial-spark-master
+    hostname: spark-master
+    entrypoint: ["/opt/spark/bin/spark-class"]
+    command:
+      - org.apache.spark.deploy.master.Master
+      - --host
+      - spark-master
+      - --port
+      - "7077"
+      - --webui-port
+      - "8080"
+    environment:
+      SPARK_DAEMON_MEMORY: 512m
+      HADOOP_CONF_DIR: /opt/hadoop/conf
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./src:/app/src
+      - ./docker/hadoop:/opt/hadoop/conf:ro
+    profiles:
+      - ingestion
+      - ml
+    networks:
+      - financial-network
+
+
+
+
+
+
+
+
+  # Spark Worker : exécution des tâches de traitement.
+  spark-worker:
+    image: apache/spark:3.5.1
+    container_name: financial-spark-worker
+    hostname: spark-worker
+    entrypoint: ["/opt/spark/bin/spark-class"]
+    command:
+      - org.apache.spark.deploy.worker.Worker
+      - spark://spark-master:7077
+      - --cores
+      - "2"
+      - --memory
+      - 2g
+      - --webui-port
+      - "8081"
+    environment:
+      SPARK_DAEMON_MEMORY: 512m
+      HADOOP_CONF_DIR: /opt/hadoop/conf
+    depends_on:
+      - spark-master
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - ./src:/app/src
+      - ./docker/hadoop:/opt/hadoop/conf:ro
+    profiles:
+      - ingestion
+      - ml
+    networks:
+      - financial-network
+
+
+
+
+
+  # Zeppelin lance le driver Scala et délègue les tâches au Worker Spark existant.
+  zeppelin:
+    image: apache/zeppelin:0.12.1
+    pull_policy: never
+    container_name: financial-zeppelin
+    hostname: zeppelin
+    user: "1000:0"
+    mem_limit: 2560m
+    environment:
+      ZEPPELIN_MEM: "-Xms256m -Xmx512m"
+      ZEPPELIN_NOTEBOOK_DIR: /opt/zeppelin/notebook
+      SPARK_HOME: /opt/spark
+      HADOOP_CONF_DIR: /opt/hadoop/conf
+    ports:
+      - "127.0.0.1:8082:8080"
+    depends_on:
+      - spark-master
+      - spark-worker
+    volumes:
+      - type: image
+        source: apache/spark:3.5.1
+        target: /opt/spark
+        read_only: true
+        image:
+          subpath: opt/spark
+      - zeppelin-notebooks:/opt/zeppelin/notebook
+      - type: bind
+        source: ./docker/zeppelin/interpreter-setting.json
+        target: /opt/zeppelin/interpreter/spark/interpreter-setting.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./docker/hadoop:/opt/hadoop/conf:ro
+    profiles:
+      - ml
+    networks:
+      - financial-network
+
+  # Exécuter un producer à la demande sur le réseau d'ingestion.
+  producers:
+    build:
+      context: ./docker/producers
+    image: financial-analytics-producers:1.0
+    working_dir: /app
+
+    # Attendre le broker et la création effective des deux topics.
+    depends_on:
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+
+    # Injecter uniquement les paramètres utilisés par les producers.
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      FINNHUB_API_KEY: ${FINNHUB_API_KEY:-}
+      TWELVE_DATA_API_KEY: ${TWELVE_DATA_API_KEY:-}
+
+    volumes:
+      - ./src:/app/src:ro
+      - ./datasets:/app/datasets:ro
+
+    profiles:
+      - producers
+
+    networks:
+      - financial-network
+
+  # Soumettre les jobs Silver avec un driver ponctuel sur le cluster existant.
+  silver:
+    image: financial-analytics-silver:3.5.1
+    build:
+      context: ./docker/silver
+    entrypoint: ["/opt/spark/bin/spark-submit"]
+    environment:
+      HADOOP_CONF_DIR: /opt/hadoop/conf
+    volumes:
+      - ./src:/app/src:ro
+      - ./tests:/app/tests:ro
+      - ./docker/hadoop:/opt/hadoop/conf:ro
+    profiles:
+      - silver
+    networks:
+      - financial-network
+
+# ============================================================
+# VOLUMES PERSISTANTS
+# ============================================================
+
+volumes:
+  kafka-data:
+  namenode-data:
+  datanode-data:
+  zeppelin-notebooks:
+
+# ============================================================
+# RESEAU COMMUN AUX SERVICES
+# ============================================================
 
 networks:
   financial-network:

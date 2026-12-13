@@ -46,3 +46,9 @@ desktop.ini
 # Documentation screenshots
 docs/captures/
 docs/screenshots/
+
+# Microsoft Office temporary files
+~$*
+
+# Generated local EDA price catalog
+/notebooks/eda_results/price_catalog.parquet
