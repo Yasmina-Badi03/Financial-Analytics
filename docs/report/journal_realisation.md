@@ -242,9 +242,25 @@ Le 11 décembre 2026, WebHDFS a confirmé que `bronze`, `silver`, `gold`, `model
 
 Un test local avec Spark simulé a vérifié les chemins Parquet et les checkpoints des deux flux pour les quatre contextes.
 
+### Intégration du code Silver
+
+Les deux jobs du binôme ont été intégrés sous `src/processing/` avec leurs tests. Le driver ponctuel Silver réutilise Spark 3.5.1 et Python 3.8. News vérifie la publication de Market avant de lire son Bronze. Les corrections distinguent date seule, minuit conventionnel External et horodatage fiable. Pour une heure fiable, la date locale est dérivée à New York et l’alignement tient compte des clôtures NYSE. Un verrou par contexte et des renommages HDFS à destination exacte protègent les trois sorties de chaque run. Le guide donne la procédure de reprise et les commandes Docker. [Configuration et validation Silver](../architecture/silver_setup.md)
+
+Les scripts et les Parquet de référence ont été transmis par Imane hors Git. La responsable du dépôt prend en charge la gestion Git et GitHub. La relecture initiale des exports et de l’archive Bronze a confirmé **25 partitions mensuelles Market** et 24 partitions News.
+
+### Validation Silver sur Pilote et Développement
+
+La validation confirmée couvre la construction de l’image Docker Silver, **35 tests réussis sur 35** et la publication distribuée sur Spark Standalone et HDFS. Dans `/datalake/pilots/20261211-205645`, Market et News ont chacun reçu et conservé une ligne. Le prix et l’actualité correspondent. Les deux flux comptent zéro rejet et zéro doublon.
+
+Dans `/datalake/development`, Market a conservé 2 520 prix, soit 504 séances pour chacun des cinq symboles, du 29 décembre 2017 au 31 décembre 2019. Le bilan confirme zéro séance manquante dans les bornes observées, zéro rejet et zéro doublon. News a conservé 965 actualités du 4 janvier 2018 au 27 décembre 2019, avec zéro rejet et zéro doublon. Les 965 actualités ont un prix associé par symbole et séance. Trois publications hors séance ont été reportées à la séance suivante. Les 965 heures de publication sont indéterminées et les articles et résumés sont nuls. Tous les titres sont disponibles.
+
+La comparaison Spark SQL a confirmé des schémas concordants de 12 colonnes pour Market et 13 pour News. Avec `EXCEPT ALL`, les quatre comparaisons entre les tables HDFS et les exports d’Imane ont renvoyé zéro ligne, dans les deux sens pour chaque table. Les pistes Final et Démonstration restent à valider. [Méthode de comparaison et interfaces aval](../architecture/silver_setup.md#comparaison-avec-les-parquet-transmis)
+
+Pour le rapport, retenir les bilans Market et News et la sortie SQL présentant les quatre compteurs d’écarts à zéro. Pour la vidéo, montrer un exemple de report à la séance suivante ainsi que la correspondance avec le prix de cette séance.
+
 ## 22. Étapes restant à réaliser et preuves à collecter
 
-1. Après validation du binôme, construire Silver. Évaluer ensuite et sauvegarder un `PipelineModel` Scala sur Financial PhraseBank. Appliquer le modèle aux titres, vérifier les métriques et construire Gold. Installer Elasticsearch et Kibana après la validation de Gold.
-2. Compléter le dossier de captures avec les preuves nouvelles. Pour la vidéo de 10 minutes au maximum, prévoir la lecture External bornée et ses compteurs, un message brut relu en Bronze, puis un résultat de sentiment dans Zeppelin et les visuels Gold/Kibana après leur réalisation.
+1. Après validation de l’intégration Git de Silver, appliquer aux titres du contexte de développement le modèle retenu sur `feature/machine-learning`, contrôler les prédictions et produire les agrégats Gold. Valider séparément les pistes Final et Démonstration. Installer Elasticsearch et Kibana après la validation de Gold.
+2. Pour la vidéo de dix minutes au maximum, montrer la lecture bornée d’External, une ligne brute Bronze et un rattachement Silver à la prochaine séance. Ajouter une prédiction et les visuels après leur validation.
 
 Le dossier de captures existant illustre les installations. Le dépôt GitHub accueillera le code, les configurations, le README et les procédures reproductibles. Ce journal est la base du rapport tutoriel. Le dossier [docs/references/](../references/) rassemble les références techniques et les sources de données. Mettre ce journal à jour à chaque validation importante.

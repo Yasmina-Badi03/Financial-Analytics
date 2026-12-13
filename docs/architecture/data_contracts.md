@@ -2,7 +2,11 @@
 
 ## Chemins HDFS par contexte
 
-Les chemins ci-dessous illustrent le scénario final sous `/datalake/final`. Pour un autre contexte, remplacer ce préfixe par `/datalake/pilots/<identifiant>`, `/datalake/development` ou `/datalake/demo`. Chaque contexte regroupe ses couches, ses modèles et ses checkpoints. Bronze place les checkpoints dans `checkpoints/bronze/market_data` et `checkpoints/bronze/financial_news` sous la racine choisie.
+Les chemins ci-dessous illustrent le scénario final sous `/datalake/final`. Pour un autre contexte, remplacer ce préfixe par `/datalake/pilots/<identifiant>`, `/datalake/development` ou `/datalake/demo`. Chaque contexte regroupe ses couches et ses checkpoints. Bronze place les checkpoints dans `checkpoints/bronze/market_data` et `checkpoints/bronze/financial_news` sous la racine choisie.
+
+Pour Silver, utiliser la même racine HDFS explicite pour Market et News. Les futures prédictions, agrégations et jointures utiliseront les tables du même contexte. Les exécutions Silver sont validées sur Pilote et Développement. Final et Démonstration restent à valider. [Contextes Silver](silver_setup.md#contextes-dexécution)
+
+La référence en vigueur pour le corpus d’entraînement et le stockage des modèles est le contrat de la branche `feature/machine-learning` au commit `8ee9d45`. Les emplacements ML des sections 3 et 4 ci-dessous correspondent au cadrage historique.
 
 ## Convention commune aux messages Kafka et à Bronze
 
@@ -96,8 +100,9 @@ Avec une sélection par période, le producer compare les dates ISO valides à d
 - Vérifier que le volume est un entier positif ou nul.
 - Identifier les observations ayant un volume nul sans les supprimer automatiquement.
 - Autoriser les valeurs nulles pour `adjusted_close` lorsque cette information est indisponible.
+- Convertir les clôtures ajustées invalides à `null` et les comptabiliser. Isoler les prix hors séance NYSE sous le motif `outside_nyse_session` pour le lot de développement.
 - Identifier les doublons à partir de la clé métier `(symbol, date)`.
-- Définir une règle reproductible pour les doublons contradictoires de la même source.
+- Entre lignes valides de même clé, retenir celle dont l’horodatage d’ingestion producteur est le plus récent. Départager les égalités par l’horodatage Kafka, la partition et l’offset décroissants. Signaler les contradictions de valeurs OHLCV ou de clôture ajustée après conversion.
 - Isoler et comptabiliser les enregistrements invalides.
 - Prendre en considération les conventions d'ajustement des prix et les divisions d'actions (stock splits) avant de calculer les rendements boursiers.
 
@@ -115,6 +120,8 @@ Avec une sélection par période, le producer compare les dates ISO valides à d
 
 Ce partitionnement vise à limiter la multiplication des petits fichiers Parquet tout en permettant des requêtes filtrées par date.
 
+Les rejets Parquet conservent leur provenance Bronze, leur type et leur motif sous `silver/rejected/market_data`. Le bilan JSON est écrit sous `silver/_quality/market_data`. Ces chemins sont relatifs au contexte. Silver News utilise les prix Silver du même contexte pour ses mesures de couverture. [Exécution et reprise Silver](silver_setup.md)
+
 ### 1.8. Indicateurs de qualité des données
 
 Le pipeline de traitement de la couche Silver devra calculer les indicateurs suivants :
@@ -131,7 +138,7 @@ Le pipeline de traitement de la couche Silver devra calculer les indicateurs sui
 - Nombre de prix de clôture ajustés manquants.
 - Nombre de symboles boursiers distincts.
 - Couverture temporelle des données.
-- Nombre de séances boursières manquantes.
+- Nombre de séances NYSE manquantes entre les bornes observées de chaque symbole.
 
 Ces indicateurs devront être calculés sur l'ensemble des données réellement ingérées, et non uniquement sur les échantillons utilisés pendant l'analyse exploratoire.
 
@@ -178,6 +185,8 @@ Le symbole provient de `Stock_symbol`. Une clé inutilisable est une erreur tech
 
 En l'absence d'URL, une clé alternative basée sur le symbole, le titre normalisé et la date de publication sera utilisée.
 
+Les deux formes de clé sont distinguées dans une structure typée. La normalisation utilisée pour la clé de repli applique une mise en minuscules et supprime les espaces aux extrémités. Le titre Silver garde sa casse. Les gagnants suivent le même ordre de provenance que Market. Les contradictions comparent notamment les dates, les horodatages et la position des champs facultatifs.
+
 ### 2.4. Correspondance entre External et Silver
 
 | Champ standardisé | Origine |
@@ -190,7 +199,7 @@ En l'absence d'URL, une clé alternative basée sur le symbole, le titre normali
 | url | `raw_payload.Url` |
 | publisher | `raw_payload.Publisher` |
 | article | `raw_payload.Article` si renseigné |
-| summary | Résumé disponible dans les colonnes source selon la règle Silver à retenir |
+| summary | Première valeur non vide parmi `Lsa_summary`, `Luhn_summary`, `Textrank_summary` et `Lexrank_summary`, dans cet ordre |
 | source | Enveloppe Kafka, `fnspid_external` |
 | ingestion_timestamp | Métadonnée UTC ajoutée par le producer |
 
@@ -248,12 +257,13 @@ Silver convertit les horodatages et calcule `publication_date` et `trading_date`
 
 Pour le périmètre des marchés américains, le fuseau horaire de référence sera `America/New_York`.
 
-Les règles d'alignement proposées sont les suivantes :
+Les règles d’alignement Silver sont les suivantes :
 
-- Une actualité publiée avant ou pendant une séance boursière est associée à cette séance.
+- Pour une heure fiable, conserver l’instant en UTC et calculer `publication_date` dans `America/New_York`. Une publication antérieure à l’ouverture ou pendant la séance est associée à cette séance, clôture incluse.
 - Une actualité publiée après la clôture est associée à la prochaine séance.
 - Une actualité publiée pendant un week-end ou un jour férié est associée à la prochaine séance ouverte.
-- Une actualité dont seule la date est connue est traitée selon une convention spécifique, sans supposer une heure de publication.
+- Pour une date seule ou un minuit conventionnel FNSPID External, conserver la date civile source et `published_at = null`. Associer la première séance ouverte à partir de cette date.
+- Une heure inutilisable ou dépourvue de fuseau explicite hors convention est isolée avec le motif `invalid_publication_time`.
 - Les jours fériés et les séances exceptionnelles doivent être pris en compte à partir d'un calendrier boursier adapté.
 - Les actualités sans séance identifiable doivent être conservées et comptabilisées.
 
@@ -285,6 +295,8 @@ Les transformations textuelles devront préserver les négations et les informat
 
 **Stratégie de partitionnement Silver :** année et mois dérivés de la date de publication.
 
+Silver Market doit être publié avant Silver News dans le même contexte. Les rejets Parquet sont écrits sous `silver/rejected/financial_news` et le bilan JSON sous `silver/_quality/financial_news`. Les actualités valides sans correspondance avec Market restent dans Silver. [Exécution et reprise Silver](silver_setup.md)
+
 ### 2.10. Indicateurs de qualité des données
 
 Le pipeline devra calculer les indicateurs suivants :
@@ -294,6 +306,7 @@ Le pipeline devra calculer les indicateurs suivants :
 - Nombre de titres manquants.
 - Nombre de symboles manquants.
 - Nombre de dates invalides.
+- Nombre d’heures de publication invalides ou indéterminées.
 - Nombre de doublons.
 - Taux de valeurs manquantes par champ.
 - Nombre d'actualités par source.

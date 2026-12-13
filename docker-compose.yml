@@ -342,6 +342,23 @@ services:
     networks:
       - financial-network
 
+  # Soumettre les jobs Silver avec un driver ponctuel sur le cluster existant.
+  silver:
+    image: financial-analytics-silver:3.5.1
+    build:
+      context: ./docker/silver
+    entrypoint: ["/opt/spark/bin/spark-submit"]
+    environment:
+      HADOOP_CONF_DIR: /opt/hadoop/conf
+    volumes:
+      - ./src:/app/src:ro
+      - ./tests:/app/tests:ro
+      - ./docker/hadoop:/opt/hadoop/conf:ro
+    profiles:
+      - silver
+    networks:
+      - financial-network
+
 # ============================================================
 # VOLUMES PERSISTANTS
 # ============================================================

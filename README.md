@@ -196,7 +196,7 @@ La sélection External parcourt au plus 10 000 enregistrements source et filtre 
 | ABBV | 137 | 129 | 266 | 504 |
 | **Total** | **509** | **456** | **965** | **2 520** |
 
-La séance du 2 janvier 2020 est disponible dans les cinq CSV. Elle reste hors du lot de base et pourra être utilisée comme tampon distinct si une actualité de fin de période doit être rattachée à cette séance. Bronze conserve l’horodatage source. L’alignement sur les séances sera décidé en Silver.
+La séance du 2 janvier 2020 est disponible dans les cinq CSV. Elle reste hors du lot de base et pourra être utilisée comme tampon si une actualité de fin de période doit y être rattachée. Bronze conserve l’horodatage source et Silver applique les règles d’alignement NYSE. [Règles d’alignement](docs/architecture/data_contracts.md#27-alignement-avec-les-séances-boursières)
 
 #### 1. Préparer les services et isoler le contexte
 
@@ -323,6 +323,17 @@ if ($LASTEXITCODE -ne 0) { throw 'Réconciliation Bronze en échec.' }
 ```
 
 Comparer les comptes et plages d’offsets Kafka et Parquet par partition. Vérifier qu’il y a autant d’offsets distincts que de lignes par partition et autant de provenances distinctes que de lignes par topic. Les deux compteurs d’anomalies doivent valoir zéro. Comparer la répartition annuelle au tableau ci-dessus, sans année nulle. Voir les [résultats détaillés dans le journal de réalisation](docs/report/journal_realisation.md#lot-de-développement-validé-jusquà-bronze).
+
+## Silver — nettoyage des prix et des actualités
+
+Silver relit le Bronze d’un contexte et publie deux tables Parquet partitionnées par année et mois. Exécuter Market en premier, puis News pour le même contexte. Le service `silver` a été construit, les **35 tests ont réussi** et l’exécution distribuée sur Spark Standalone et HDFS a été validée sur les deux pistes ci-dessous.
+
+| Piste validée | Prix conservés | Actualités conservées | Correspondance News–Market |
+| --- | ---: | ---: | ---: |
+| Pilote · `/datalake/pilots/20261211-205645` | 1 | 1 | 1/1 |
+| Développement · `/datalake/development` | 2 520 | 965 | 965/965 |
+
+Les deux pistes totalisent zéro rejet et zéro doublon. Sur le lot de développement, les données HDFS et les exports d’Imane ont les mêmes schémas et zéro écart avec `EXCEPT ALL` dans les deux sens. Les 965 titres sont disponibles, avec des heures de publication indéterminées et des articles et résumés absents. Les pistes Final et Démonstration restent à valider. [Commandes, contrôles détaillés et limites](docs/architecture/silver_setup.md)
 
 ## Zeppelin — Spark ML en Scala
 
