@@ -43,6 +43,8 @@ finbert_embeddings_v*/
 # IDE
 .vscode/
 .idea/
+.metals/
+.scala-build/
 
 # Operating system
 .DS_Store

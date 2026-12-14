@@ -359,6 +359,75 @@ services:
     networks:
       - financial-network
 
+  # ==========================================================
+  # ELASTICSEARCH - Indexation des données financières
+  # ==========================================================
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.3
+    container_name: financial-elasticsearch
+    hostname: elasticsearch
+    pull_policy: never
+
+    environment:
+      discovery.type: single-node
+      cluster.name: financial-cluster
+      node.name: financial-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+
+    mem_limit: 1536m
+
+    ports:
+      - "127.0.0.1:9200:9200"
+
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' > /dev/null"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+
+    profiles:
+      - analytics
+
+    networks:
+      - financial-network
+
+  # ==========================================================
+  # KIBANA - Visualisation et tableaux de bord
+  # ==========================================================
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.17.3
+    container_name: financial-kibana
+    hostname: kibana
+    pull_policy: never
+
+    environment:
+      SERVER_NAME: financial-kibana
+      SERVER_HOST: "0.0.0.0"
+      ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
+      XPACK_SECURITY_ENABLED: "false"
+      NODE_OPTIONS: "--max-old-space-size=768"
+
+    mem_limit: 1024m
+
+    ports:
+      - "127.0.0.1:5601:5601"
+
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+    profiles:
+      - analytics
+
+    networks:
+      - financial-network
+
 # ============================================================
 # VOLUMES PERSISTANTS
 # ============================================================
@@ -368,6 +437,7 @@ volumes:
   namenode-data:
   datanode-data:
   zeppelin-notebooks:
+  elasticsearch-data:
 
 # ============================================================
 # RESEAU COMMUN AUX SERVICES

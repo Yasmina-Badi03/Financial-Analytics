@@ -4,7 +4,7 @@
 
 Les chemins des couches Medallion illustrent le scénario final sous `/datalake/final`. Pour un autre contexte, remplacer ce préfixe par `/datalake/pilots/<identifiant>`, `/datalake/development` ou `/datalake/demo`. Chaque contexte regroupe ses couches et ses checkpoints. Bronze place les checkpoints dans `checkpoints/bronze/market_data` et `checkpoints/bronze/financial_news` sous la racine choisie. Le corpus, les artefacts ML et les modèles utilisent des répertoires communs aux contextes sous `/datalake/ml/` et `/datalake/models/`.
 
-Pour Silver, utiliser la même racine HDFS explicite pour Market et News. Les futures prédictions, agrégations et jointures utiliseront les tables du même contexte. Les exécutions Silver sont validées sur Pilote et Développement. Final et Démonstration restent à valider. [Contextes Silver](silver_setup.md#contextes-dexécution)
+Pour Silver, utiliser la même racine HDFS explicite pour Market et News. Les prédictions, agrégations et jointures utilisent les tables du même contexte. Le pilote est validé jusqu’à Silver. Development est validé de la collecte à Kibana. Final et Demo restent à valider. [Contextes Silver](silver_setup.md#contextes-dexécution)
 
 ## Convention commune aux messages Kafka et à Bronze
 
@@ -498,7 +498,7 @@ Les données originales ne devront pas être modifiées.
 
 ### 4.2. Mode de traitement
 
-La future prédiction chargera le pipeline complet et fournira le champ Silver `title` dans sa colonne d’entrée `text`. Le pipeline produira le vecteur FinBERT et appliquera le classificateur sauvegardé. Renseigner `model_version` avec `finbert_sparkml_v1` pour ces prédictions. L’inférence réutilisera les paramètres sauvegardés.
+Le traitement charge le pipeline complet et fournit le champ Silver `title` dans sa colonne d’entrée `text`. Le pipeline produit le vecteur FinBERT et applique le classificateur sauvegardé. `model_version` vaut `finbert_sparkml_v1`. `prediction_timestamp` représente le début du lot en UTC. [Procédure de prédiction](sentiment_prediction.md)
 
 ### 4.3. Schéma standardisé
 
@@ -520,7 +520,7 @@ La future prédiction chargera le pipeline complet et fournira le champ Silver `
 
 **Clé métier :** `(news_id, model_version)`
 
-L'identifiant `news_id` sera généré de manière déterministe à partir de la clé de déduplication définie dans le contrat des actualités financières.
+Calculer `news_id` avec SHA-256 sur le JSON UTF-8 de la clé Silver § 2.3. La structure contient, dans cet ordre, `symbol`, `kind`, `url`, `title` et `publication_date`. Pour une URL présente, `kind` vaut `url` et les deux derniers champs valent `null`. Pour une URL absente, `kind` vaut `title_date`, `url` vaut `null`, `title` vaut `lower(trim(title))` et `publication_date` est formatée en `yyyy-MM-dd`. Le JSON conserve les champs `null`. L'identifiant est représenté par 64 caractères hexadécimaux en minuscules.
 
 ### 4.4. Correspondance entre les classes et les scores
 
@@ -532,7 +532,7 @@ L'identifiant `news_id` sera généré de manière déterministe à partir de la
 
 Le score numérique sera utilisé lors de l'agrégation journalière des sentiments.
 
-La probabilité de prédiction sera conservée séparément du score.
+La probabilité de la classe prédite est lue dans le vecteur `probability` à l’indice Spark ML `prediction`. Le décodeur sauvegardé associe les indices 0, 1 et 2 aux classes `negative`, `neutral` et `positive` dans cet ordre.
 
 ### 4.5. Exemple d'enregistrement
 
@@ -540,7 +540,7 @@ Exemple fictif d'une actualité classifiée par le modèle :
 
 ```json
 {
-  "news_id": "example_news_001",
+  "news_id": "1c3cf741a3d28634bdc32258536a1a44c7bd03445ac98625afc2a72f888e08c5",
   "symbol": "AAPL",
   "published_at": "2023-12-28T14:30:00Z",
   "publication_date": "2023-12-28",
@@ -573,13 +573,13 @@ Exemple fictif d'une actualité classifiée par le modèle :
 
 | Élément | Chemin HDFS |
 |---|---|
-| Actualités nettoyées | /datalake/final/silver/financial_news |
+| Actualités nettoyées | `<racine du contexte>/silver/financial_news` |
 | Pipeline FinBERT retenu | `/datalake/models/finbert_sparkml_v1/` |
-| Actualités enrichies | /datalake/final/silver/sentiment_predictions |
+| Actualités enrichies | `<racine du contexte>/silver/sentiment_predictions` |
 
 **Format de stockage :** Apache Parquet.
 
-**Stratégie de partitionnement :** année et mois dérivés de la date de publication.
+**Stratégie de partitionnement :** `year` et `month` dérivés de `publication_date`. Ces deux colonnes physiques s’ajoutent aux treize champs du contrat. La racine est celle du Pilote, du Développement, du Final ou de la Démonstration.
 
 Les prédictions constituent un enrichissement intermédiaire des actualités avant leur agrégation dans la couche Gold.
 
@@ -611,11 +611,11 @@ Les prédictions constituent un enrichissement intermédiaire des actualités av
 
 Les actualités financières enrichies par les prédictions du modèle de classification du sentiment, disponibles dans la couche Silver.
 
-**Chemin source :** `/datalake/final/silver/sentiment_predictions`
+**Chemin source :** `<racine du contexte>/silver/sentiment_predictions`
 
 ### 5.2. Principe d'agrégation
 
-Les prédictions seront regroupées par symbole boursier et par date de séance boursière à l'aide de Spark SQL.
+Les prédictions sont regroupées par `(symbol, trading_date, model_version)` à l'aide de Spark SQL.
 
 L'objectif est de produire un ensemble d'indicateurs permettant de caractériser le sentiment financier journalier associé à chaque action.
 
@@ -687,7 +687,7 @@ Exemple fictif d'une agrégation journalière :
 
 - Vérifier la validité des symboles boursiers et des dates de séance.
 - Exclure de l'agrégation les actualités sans séance boursière identifiable, tout en les conservant dans Silver.
-- Éliminer les prédictions dupliquées avant l'agrégation.
+- Éliminer les copies identiques sur les champs utiles au calcul pour une même clé `(news_id, model_version)`. Bloquer la publication si ces champs portent des valeurs contradictoires.
 - Utiliser une seule version du modèle pour chaque agrégation.
 - Vérifier que le nombre total d'actualités est strictement positif.
 - Vérifier que les compteurs de chaque classe sont positifs ou nuls.
@@ -703,14 +703,16 @@ Exemple fictif d'une agrégation journalière :
 
 | Élément | Chemin HDFS |
 |---|---|
-| Prédictions individuelles | /datalake/final/silver/sentiment_predictions |
-| Agrégations journalières | /datalake/final/gold/daily_sentiment |
+| Prédictions individuelles | `<racine du contexte>/silver/sentiment_predictions` |
+| Agrégations journalières | `<racine du contexte>/gold/daily_sentiment` |
 
-**Format de stockage :** Apache Parquet.
+**Format de stockage :** Apache Parquet avec compression Snappy.
 
-**Stratégie de partitionnement :** année et mois dérivés de la date de séance boursière.
+**Stratégie de partitionnement :** colonnes physiques `year` et `month` dérivées de `trading_date`, en plus des treize champs métier.
 
 **Mode de traitement proposé :** traitement batch périodique avec recalcul des partitions concernées par les nouvelles données.
+
+La première implémentation publie un instantané complet et protège une destination déjà publiée. La procédure de remplacement et le recalcul par partition restent à valider. [Exécution et contrôles](daily_sentiment.md)
 
 ### 5.8. Indicateurs de suivi
 
@@ -742,8 +744,8 @@ Exemple fictif d'une agrégation journalière :
 
 | Source | Chemin HDFS |
 |---|---|
-| Données boursières | /datalake/final/silver/market_data |
-| Sentiment journalier | /datalake/final/gold/daily_sentiment |
+| Données boursières | `<racine du contexte>/silver/market_data` |
+| Sentiment journalier | `<racine du contexte>/gold/daily_sentiment` |
 
 ### 6.2. Principe d'enrichissement
 
@@ -801,9 +803,9 @@ Le rendement journalier mesure la variation du prix de clôture par rapport à c
 
 `daily_return_pct = ((close - previous_close) / previous_close) * 100`
 
-Le prix précédent sera obtenu à l'aide d'une fonction de fenêtrage Spark SQL, partitionnée par symbole et ordonnée par date.
+Le prix précédent est obtenu avec `LAG(close)`, partitionné par symbole et ordonné par date. La date observée par `LAG(date)` doit correspondre à la séance précédente du calendrier NYSE. Pour Développement, la séance du 29 décembre 2017 reste dans la sortie et fournit la référence pour le 2 janvier 2018.
 
-Le rendement sera considéré comme indisponible lorsque la séance précédente est manquante ou lorsque les prix ne sont pas comparables.
+Le rendement journalier est indisponible pour la première séance d’un symbole, après une séance manquante ou lorsque le fournisseur change entre les deux séances.
 
 Les prix ajustés pourront être utilisés pour calculer des rendements tenant compte des opérations sur titres, sous réserve de la validation des conventions d'ajustement.
 
@@ -899,27 +901,31 @@ Exemple illustratif contenant des valeurs fictives :
 
 ### 6.8. Stockage dans la couche Gold
 
-**Chemin HDFS :** `/datalake/final/gold/financial_analytics`
+**Chemin HDFS :** `<racine du contexte>/gold/financial_analytics`
 
-**Format de stockage :** Apache Parquet.
+**Format de stockage :** Apache Parquet avec compression Snappy.
 
-**Stratégie de partitionnement :** année et mois dérivés de la date de séance boursière.
+**Stratégie de partitionnement :** colonnes physiques `year` et `month` dérivées de `date`, en plus des 26 champs métier. La publication de l’instantané s’effectue après relecture du staging et préserve toute destination existante. [Procédure d’exécution Gold](financial_analytics.md)
 
 Cette couche constituera la source principale des analyses financières et de l'indexation dans Elasticsearch.
 
 ### 6.9. Indexation dans Elasticsearch
 
-Elasticsearch et Kibana seront installés après la réalisation de Gold.
+Elasticsearch 8.17.3 est le service de consultation de Gold. Chaque contexte a un alias public propre.
 
-**Nom de l'index :** `financial-daily-analysis`
+| Contexte | Alias Elasticsearch |
+|---|---|
+| Développement | `financial-daily-analysis-development` |
+| Final | `financial-daily-analysis-final` |
+| Démonstration | `financial-daily-analysis-demo` |
 
-Chaque document représentera une observation financière enrichie pour un symbole et une séance boursière.
+Chaque document représente une observation financière enrichie pour un symbole et une séance boursière.
 
 **Identifiant du document :** concaténation du symbole et de la date.
 
 Exemple : `AAPL_2023-12-28`
 
-Cet identifiant permettra de mettre à jour les documents existants sans créer de doublons lors des réexécutions.
+Cet identifiant permet de rejouer un lot Bulk sur le même index physique. Chaque réexécution prépare un nouvel instantané `<alias>-run-<uuid>`. L’alias pointe vers une seule génération vérifiée et bloquée en écriture.
 
 | Type de données | Type Elasticsearch |
 |---|---|
@@ -927,27 +933,21 @@ Cet identifiant permettra de mettre à jour les documents existants sans créer 
 | Dates et timestamps | date |
 | Prix, rendements, scores et proportions | double |
 | Volumes et compteurs | long |
+| Année et mois de partition | integer |
 | Indicateurs booléens | boolean |
 
-Le mapping Elasticsearch devra être défini explicitement avant l'indexation.
+Le mapping explicite `dynamic: strict` contient les 26 champs métier et les deux colonnes de partition. Chaque index physique possède un shard primaire et zéro replica. Les valeurs absentes sont conservées comme `null` explicites dans `_source`. [Guide d’indexation](elasticsearch_indexing.md)
 
-Les valeurs manquantes devront rester distinctes des valeurs numériques nulles au sens de zéro.
+### 6.10. Restitution dans Kibana
 
-### 6.10. Visualisations prévues dans Kibana
+Kibana 8.17.3 lit l’alias exact du contexte via une Data View dont le champ temporel est `date`. Les filtres portent sur `symbol`, la période et `has_news`. Les liens entre les deux pages transmettent les filtres et la période actifs.
 
-Le tableau de bord interactif devra permettre de visualiser :
+- **Financial Analytics Dashboard** présente quatre KPI et sept graphiques. Les KPI comptent les observations, les symboles distincts et la somme de `news_count`. La couverture correspond à la part des observations avec `has_news = true`. Les graphiques présentent les clôtures, les rendements, les directions du marché, les trois classes de sentiment, les volumes d’actualités par entreprise, le sentiment hebdomadaire et le rendement moyen par tranche de score.
+- **Financial Analytics - Company Details** présente un tableau par symbole avec les observations, la clôture moyenne, le rendement moyen, le volume échangé, les actualités, le sentiment moyen et la confiance moyenne.
 
-- L'évolution des prix de clôture.
-- L'évolution des rendements journaliers.
-- L'évolution du volume des transactions.
-- L'évolution du sentiment moyen.
-- La distribution des actualités positives, neutres et négatives.
-- Le nombre d'actualités par symbole et par séance.
-- La comparaison temporelle entre sentiment financier et rendement boursier.
-- La relation statistique entre les scores de sentiment et les variations des prix.
-- La couverture des données financières et des actualités.
+Les compteurs d’actualités se cumulent sur les observations sélectionnées. Les scores `NULL` restent absents. La comparaison sentiment–rendement retient les séances ayant les deux mesures et décrit leur association.
 
-Des filtres interactifs permettront de sélectionner les symboles boursiers, les périodes temporelles et les observations disposant d'actualités.
+Development a été vérifié du 29 décembre 2017 au 31 décembre 2019. Les 2 520 observations et les 965 actualités donnent 20,56 % de couverture, soit 518 séances sur 2 520. L’export de référence contient 17 Saved Objects, dont les deux dashboards et la Data View. Final et Demo restent à valider avec leurs propres données et leurs propres objets. [Configuration, calculs et export](kibana_dashboard.md)
 
 ### 6.11. Indicateurs de suivi
 

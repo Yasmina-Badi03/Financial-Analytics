@@ -24,7 +24,7 @@ Le pipeline historique suit l’architecture Medallion sur HDFS, au format Parqu
 - **Ingestion et Bronze** : les CSV de prix locaux et `All_external.csv` lu progressivement depuis Hugging Face alimentent `market-data` et `financial-news`. Spark Structured Streaming sert à conserver les messages Kafka et les données originales en Bronze.
 - **Silver** : Spark SQL assure la sélection des champs métier, la standardisation, le traitement des valeurs manquantes, la déduplication et les contrôles de qualité.
 - **Entraînement et prédiction** : Financial PhraseBank alimente un flux batch indépendant en Scala Spark ML dans Zeppelin. Le `PipelineModel` sauvegardé sert ensuite à classifier les titres de Silver.
-- **Gold et restitution** : agréger le sentiment par symbole et séance, puis enrichir les observations boursières par jointure gauche. Elasticsearch et Kibana seront installés après la réalisation de Gold.
+- **Gold et restitution** : agréger le sentiment par symbole et séance, puis enrichir les observations boursières par jointure gauche. Elasticsearch publie les résultats via un alias par contexte. Kibana présente les indicateurs et les contrôles de filtrage.
 
 L’exécution du pipeline repose sur Docker Compose. Les contrats de données décrivent les schémas et les chemins de chaque couche. Le journal de réalisation distingue les résultats vérifiés des étapes à venir. [Contrats de données](docs/architecture/data_contracts.md) · [Journal de réalisation](docs/report/journal_realisation.md)
 
@@ -360,7 +360,27 @@ Les deux approches ont été évaluées dans Zeppelin sur les mêmes 4 838 obser
 | Spark ML classique · `FINAL_T9` | 78,54 % | 73,53 % | `/datalake/models/sentiment_classifier/` |
 | FinBERT + Spark ML · `LR_unweighted` | 81,71 % | 78,26 % | `/datalake/models/finbert_sparkml_v1/` |
 
-FinBERT est retenu pour la future prédiction sur les titres Silver qui alimentera Gold. Ces scores mesurent la performance sur Financial PhraseBank. Les notebooks Zeppelin conservent leurs sorties et la documentation détaille les matrices, les limites et la configuration Spark NLP. [Résultats et notebooks](docs/architecture/sentiment_modeling.md) · [Configuration reproductible](docs/architecture/zeppelin_setup.md#reproduire-la-configuration-finbert)
+FinBERT alimente Gold à partir des titres Silver. Ces scores mesurent la performance sur Financial PhraseBank. Les notebooks Zeppelin conservent leurs sorties et la documentation détaille les matrices, les limites et la configuration Spark NLP. [Résultats et notebooks](docs/architecture/sentiment_modeling.md) · [Configuration reproductible](docs/architecture/zeppelin_setup.md#reproduire-la-configuration-finbert)
+
+### Prédiction sur les titres Silver
+
+Le traitement Scala recharge le pipeline sauvegardé et prépare une prédiction par actualité dans `silver/sentiment_predictions` sous la racine sélectionnée. Le binôme a validé 965 prédictions FinBERT en Développement, toutes rattachées à une séance. [Procédure de prédiction](docs/architecture/sentiment_prediction.md)
+
+## Gold — sentiment journalier et analyse financière
+
+L’agrégation du sentiment en Développement est validée. Elle a publié **518 lignes journalières**, conservé **965 actualités** et relevé zéro anomalie en **47,5 secondes**. Le score de la table est `avg_sentiment_score`. [Guide du sentiment journalier](docs/architecture/daily_sentiment.md)
+
+Le Gold final est validé en Développement. La publication Parquet Snappy a conservé **2 520 observations**, dont **518 avec actualités**, pour **965 actualités** au total. Les cinq rendements indisponibles correspondent aux premières séances. Les contrôles Spark SQL ont réussi après un traitement de **88,9 secondes**. [Commandes PowerShell et contrôles finaux](docs/architecture/financial_analytics.md)
+
+## Indexation Elasticsearch
+
+Le job PySpark lit Gold par partition, envoie les documents via la Bulk API et vérifie l’instantané avant de basculer l’alias du contexte. L’alias `financial-daily-analysis-development` expose **2 520 documents et 28 champs** dans Elasticsearch 8.17.3. [Préparation des images sur un poste vierge](docs/architecture/elasticsearch_indexing.md#préparer-les-images-sur-un-poste-vierge) · [Commandes et requêtes de contrôle](docs/architecture/elasticsearch_indexing.md)
+
+## Dashboard Kibana
+
+**Financial Analytics Dashboard** réunit quatre KPI, sept graphiques et les filtres Company, Has News et période. **Financial Analytics - Company Details** présente le tableau par entreprise et possède un lien de retour. Les deux pages réutilisent la Data View Développement et la période du **29/12/2017 au 31/12/2019**. [Vue principale](http://localhost:5601/app/dashboards#/view/3f79cdfa-431d-512a-98c7-154dc028dddc) · [Détail par entreprise](http://localhost:5601/app/dashboards#/view/ada410b3-a028-51ab-99c9-cefa9c8d9e50) · [Création, import et export](docs/architecture/kibana_dashboard.md)
+
+Le contexte **Development** est validé de la collecte FNSPID aux deux dashboards. La couverture médiatique est de **20,56 %**, avec **518 séances avec actualités** et **2 002 sans actualité**. Les contextes **Final** et **Demo** disposent de chemins et d’alias dédiés et restent à valider de bout en bout.
 
 ## Academic Context
 

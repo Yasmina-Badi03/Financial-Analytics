@@ -264,7 +264,7 @@ Le binôme a validé la préparation exécutée dans l’image Python du projet.
 
 La relecture en lecture seule de `datasets/prepared/sentiment_training.parquet` a confirmé quatre colonnes, 2 871 observations neutres, 1 363 positives et 604 négatives. Les niveaux 50, 66, 75 et 100 comptent respectivement 627, 763, 1 189 et 2 259 observations. Le schéma est conforme et les clés texte sont uniques. Neuf tests ciblés ont réussi dans Docker, dont un test du bilan sur un corpus miniature. Le SHA-256 du Parquet existant est resté identique après la relecture.
 
-La capture du bilan de préparation est disponible dans `docs/captures/Pipeline ML Screens/01_training_dataset_preparation.png`. Elle montre les cinq sections, les distributions et la validation du Parquet.
+La capture du bilan de préparation est disponible dans `docs/captures/pipeline ML Screens/01_training_dataset_preparation.png`. Elle montre les cinq sections, les distributions et la validation du Parquet.
 
 ### Dépôt du corpus d’entraînement dans HDFS
 
@@ -272,7 +272,7 @@ Le 12 décembre 2026, le binôme a validé le dépôt de Financial PhraseBank à
 
 Le NameNode répondait, un DataNode était actif et le Safe Mode était désactivé. Le fichier déposé contenait 387 479 octets. La comparaison des octets relus dans HDFS avec le Parquet local a confirmé le même SHA-256, `0C42AF8BC8C5096ADB5E59C0B0DD4D5FAFFB71C00DA97745BF2C9E779A06CB5F`. Les permissions étaient `644` pour `root/supergroup`. Les accès en lecture HDFS de `spark` et `zeppelin` ont été vérifiés.
 
-La capture `docs/captures/Pipeline ML Screens/02_training_dataset_hdfs.png` montre le chemin, la taille, les droits et le contrôle d’intégrité.
+La capture `docs/captures/pipeline ML Screens/02_training_dataset_hdfs.png` montre le chemin, la taille, les droits et le contrôle d’intégrité.
 
 ### Entraînement et validation dans Zeppelin
 
@@ -284,7 +284,7 @@ L’exécution distribuée de Spark NLP a nécessité des exclusions Maven pour 
 
 La revue du 13 décembre 2026 a retrouvé les deux pipelines, les affectations et les embeddings dans HDFS et rapproché les matrices de confusion des sorties exportées. FinBERT atteint 78,26 % de macro-F1 sur Test, soit 4,73 points de plus que la référence classique. Ce résultat motive son choix pour les futures prédictions Silver qui alimenteront Gold. Le transfert sur les titres FNSPID reste à mesurer. [Méthodologie, matrices, limites et exports de référence](../architecture/sentiment_modeling.md)
 
-Les neuf captures PNG ont été contrôlées dans `docs/captures/Pipeline ML Screens/`, ignoré par Git.
+Les neuf captures PNG ont été contrôlées dans `docs/captures/pipeline ML Screens/`, ignoré par Git.
 
 | Capture | Preuve pour le rapport |
 | --- | --- |
@@ -298,9 +298,53 @@ Les neuf captures PNG ont été contrôlées dans `docs/captures/Pipeline ML Scr
 | `08_ml_approaches_comparison.png` | Comparaison sur le Test commun et matrice de FinBERT. |
 | `09_trained_models_hdfs.png` | Présence des deux pipelines sauvegardés. |
 
+### Préparation de la prédiction sur Silver
+
+Le traitement Scala réutilise le modèle FinBERT sauvegardé et sélectionne la racine du contexte. Le compte `spark` dispose des droits d’écriture Silver contrôlés sur le pilote et le développement. Le job réconcilie les actualités et les prédictions avec leurs multiplicités. La projection mise en cache évite de recalculer les embeddings lors de ces contrôles, et le Parquet est relu avant son renommage sous le verrou partagé Silver.
+
+L’inventaire du conteneur Zeppelin arrêté a confirmé 84 JAR Spark NLP et leurs dépendances, pour 590 965 212 octets. Le montage de l’image Spark dans Zeppelin empêche la copie directe du cache par `docker cp`. Un export Docker filtré en flux a transféré uniquement ces JAR vers Spark Master, sans archive sur le disque Windows. La taille et l’empreinte SHA-256 du cache de destination correspondent à l’inventaire source. Sur C:, l’espace libre mesuré était de 7,90 Gio avant la préparation et de 6,83 Gio après le transfert et les tests.
+
+Le script et les tests synthétiques ont été compilés avec Scala dans l’image Spark existante. L’exécution en `local[1]` sur des données synthétiques s’est terminée en 61 secondes avec le code 0. Elle a validé les racines, les identifiants déterministes, les scores, la confiance et la détection d’écarts de cardinalité. Le binôme a ensuite confirmé les 965 prédictions FinBERT en Développement, dont 864 neutres, 69 positives et 32 négatives. Les 965 actualités ont une séance boursière associée. Pour la vidéo, montrer l’utilisation du modèle rechargé sur un titre et la relecture du lot Parquet. [Procédure et critères de validation](../architecture/sentiment_prediction.md)
+
+### Implémentation du sentiment journalier Gold
+
+Le script PySpark sélectionne une version du modèle, réconcilie les actualités uniques avec les totaux Gold et calcule les indicateurs par symbole et séance. Les actualités sans séance sont comptées puis exclues de l’agrégation. La relecture du staging vérifie le schéma, les partitions, les clés et les compteurs par classe avant la publication par renommage HDFS sans écrasement.
+
+Les sept tests synthétiques ont réussi dans Spark 3.5.1 en `local[1]` en 66,878 secondes. Ils couvrent les ratios, la distribution du signe des scores, les doublons, les entrées invalides, les écarts de cardinalité, le lot vide après exclusion, le partitionnement Snappy et le refus d’écraser une sortie locale existante. Un contrôle WebHDFS en lecture seule a retrouvé le répertoire Silver des prédictions, confirmé l’accès en écriture de `spark` au contexte Développement et constaté l’absence de la destination Gold.
+
+Le binôme a validé l’exécution de Développement sur HDFS. Elle a publié **518 agrégats journaliers**, conservé **965 actualités** et relevé **zéro anomalie** en **47,5 secondes**. La publication dans `/datalake/development/gold/daily_sentiment` a été vérifiée. Le champ réel utilisé pour le score journalier est `avg_sentiment_score`. Conserver le bilan publié et présenter dans la vidéo un exemple de regroupement de plusieurs actualités sur la même séance. [Commandes et contrôles de l’agrégation](../architecture/daily_sentiment.md)
+
+### Enrichissement financier Gold
+
+Le script réutilise le calendrier NYSE du driver Silver pour contrôler le résultat de `LAG`. Les lignes du 29 décembre 2017 restent dans l’instantané et servent de référence aux rendements du 2 janvier 2018. La jointure gauche conserve chaque observation boursière et distingue les séances sans actualité des séances à sentiment neutre. Le contrôle de prépublication rapproche les lignes relues avec les deux sources.
+
+Les **sept tests synthétiques** ont réussi dans Spark 3.5.1 en `local[1]` en **197,554 secondes**. Le test de publication a relu les partitions locales de décembre 2017 et janvier 2018 et vérifié le refus d’une destination déjà présente.
+
+Le binôme a validé la publication dans `/datalake/development/gold/financial_analytics`. Le traitement a duré **88,9 secondes** pour **2 520 observations de cinq symboles**, dont **518 avec actualités** et **2 002 sans actualité**. Il conserve **965 actualités** du modèle `finbert_sparkml_v1`. Les cinq rendements journaliers indisponibles correspondent aux premières séances. La période couvre le 29 décembre 2017 au 31 décembre 2019. Les 26 champs métier, les deux colonnes de partition, le Parquet Snappy et les contrôles Spark SQL ont été validés. [Commandes et critères Gold](../architecture/financial_analytics.md)
+
+### Préparation de l’indexation Elasticsearch
+
+Les requêtes en lecture seule ont confirmé Elasticsearch 8.17.3, un cluster vert à un nœud, zéro shard non assigné et l’absence d’index financier. L’espace disponible sur C: était de 8,12 Gio. Pour limiter la mémoire du driver, le traitement parcourt Gold par partition et envoie les documents via la Bulk API en lots bornés. La relecture `_mget` compare chaque document au JSON issu de Gold. Un alias propre à chaque contexte n’est mis à jour qu’après validation du mapping, du nombre de documents et des agrégations.
+
+Les **12 tests** ont réussi dans le conteneur Spark Master en **21,323 secondes**, avec une projection Gold synthétique en Spark `local[1]` et des réponses HTTP simulées. La suite vérifie le mapping, les identifiants, les `NULL`, les limites de lot, les reprises, les échecs partiels et la bascule de l’alias après rapprochement.
+
+L’alias `financial-daily-analysis-development` a ensuite été validé. La relecture Elasticsearch a retrouvé 2 520 documents sur cinq symboles, 518 séances avec actualités et 2 002 sans actualité. Les compteurs donnent 965 actualités, dont 69 positives, 864 neutres et 32 négatives. Le mapping réel comporte 28 champs. Pour le rapport, conserver le bilan de l’alias et des six volumes. [Commandes et contrôles Elasticsearch](../architecture/elasticsearch_indexing.md)
+
+### Dashboard Kibana
+
+Le tableau de bord Financial Analytics Dashboard a été créé avec les API Saved Objects de Kibana 8.17.3. L’import a confirmé 13 objets créés, dont neuf visualisations Lens et trois visualisations Vega. L’export NDJSON contient aussi la Data View Développement réutilisée. La période absolue enregistrée couvre le 29 décembre 2017 au 31 décembre 2019. Les contrôles Company et Has News portent sur `symbol` et `has_news`.
+
+Elasticsearch a confirmé une couverture de 518 séances sur 2 520, 1 294 séances haussières, 1 211 baissières et 10 stables. La comparaison sentiment–rendement réunit 518 séances avec les deux mesures et calcule les moyennes par tranche de score. Conserver une capture du dashboard historique et, si nécessaire, une capture illustrant le filtrage par entreprise. [Guide Kibana et export](../architecture/kibana_dashboard.md)
+
+La vérification dans Chrome a confirmé le rendu des 12 panneaux. Le filtre `AAL` affiche 504 observations et 176 actualités. Avec `Has News = true`, il affiche 115 observations pour les mêmes 176 actualités. La journée du 2 janvier 2018 affiche cinq observations et zéro actualité, avec des mesures de sentiment absentes. Ces résultats concordent avec les requêtes Elasticsearch correspondantes. La relance d’export a conservé la même empreinte SHA-256. Les sélections de validation étaient propres à la session du navigateur.
+
+La mise en page de soutenance regroupe quatre KPI sur fond neutre et sept graphiques sur la vue principale. Le tableau est accessible via **Company details**. Dans Chrome à 1 920 × 1 080, le dernier graphique se termine à 909 pixels en plein écran Kibana et à 1 061 pixels avec la barre d’outils. Les axes, les légendes et les valeurs sont lisibles sans défilement de la page ni des panneaux. Les requêtes et les formules ont été comparées à l’export initial. Le nouvel export contient 17 objets avec les deux tableaux de bord, leurs liens et la Data View réutilisée. Les captures de la vue principale, du détail et du filtrage sont conservées localement dans `docs/captures/Pipeline ELK Screens/`. [Guide de reproductibilité](../architecture/kibana_dashboard.md)
+
+La validation de Development couvre la collecte FNSPID, Bronze, Silver, les prédictions FinBERT, Gold, Elasticsearch et les deux dashboards Kibana. Le rapprochement final donne 2 520 séances pour 965 actualités. Les 518 séances avec actualités représentent 20,56 % du lot. Lors de la préparation de l’intégration Git, les références, l’export Kibana, les fichiers de configuration et les preuves locales ont été vérifiés. La procédure de préparation des images 8.17.3 sur un poste vierge est documentée. Les contextes Final et Demo restent à valider. [Préparation des images](../architecture/elasticsearch_indexing.md#préparer-les-images-sur-un-poste-vierge)
+
 ## 22. Étapes restant à réaliser et preuves à collecter
 
-1. Après validation de l’intégration, appliquer FinBERT aux titres Silver du contexte de développement, contrôler les prédictions et produire les agrégats Gold. Valider séparément Final et Démonstration. Installer Elasticsearch et Kibana après la validation de Gold.
-2. Pour la vidéo de dix minutes au maximum, montrer une lecture External bornée, une ligne brute Bronze, un report Silver à la séance suivante, puis la comparaison des modèles et une prédiction du modèle rechargé. Ajouter les visuels Gold et Kibana après leur validation.
+1. Valider séparément les lots Final et Démonstration et adapter le dashboard au contexte retenu pour la vidéo.
+2. Pour la vidéo de dix minutes au maximum, montrer une lecture External bornée, une ligne brute Bronze, un report Silver à la séance suivante et une prédiction du modèle rechargé. Présenter ensuite l’enrichissement Gold et l’effet d’un filtre dans Kibana.
 
 Le dossier de captures existant illustre les installations. Le dépôt GitHub accueillera le code, les configurations, le README et les procédures reproductibles. Ce journal est la base du rapport tutoriel. Le dossier [docs/references/](../references/) rassemble les références techniques et les sources de données. Mettre ce journal à jour à chaque validation importante.
