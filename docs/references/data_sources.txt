@@ -1,0 +1,23 @@
+SOURCES DE DONNÉES — FINANCIAL ANALYTICS
+
+1. FNSPID — Prix boursiers historiques
+Fournisseur : Zihan1004 (Hugging Face)
+Fichier : full_history.zip (CSV par symbole boursier)
+Source : https://huggingface.co/datasets/Zihan1004/FNSPID/tree/main/Stock_price
+Utilisation : rejeu des prix historiques vers le Data Lake HDFS.
+
+2. FNSPID — Actualités financières
+Fournisseur : Zihan1004 (Hugging Face)
+Fichier : All_external.csv
+Source : https://huggingface.co/datasets/Zihan1004/FNSPID/blob/main/Stock_news/All_external.csv
+Utilisation : lecture distante progressive, classification du sentiment des titres et agrégation par séance boursière.
+
+Référence scientifique FNSPID : https://arxiv.org/abs/2402.06698
+
+3. Financial PhraseBank — Analyse de sentiment
+Plateforme : Kaggle
+Fichier : all-data.csv
+Source : https://www.kaggle.com/datasets/ankurzing/sentiment-analysis-for-financial-news
+Utilisation : entraînement et évaluation des modèles Spark ML sur trois classes (positive, négative, neutre).
+Référence : Malo et al. (2014), Good Debt or Bad Debt: Detecting Semantic Orientations in Economic Texts.
+Licence : voir FinancialPhraseBank/License.txt.

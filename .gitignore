@@ -11,15 +11,14 @@ venv/
 
 # Jupyter
 .ipynb_checkpoints/
+.Trash-*/
+*.trashinfo
 
-# Large datasets
-datasets/**/*.csv
-datasets/**/*.zip
-datasets/**/*.parquet
-datasets/stock_price/full_history/
-datasets/sentiment_training/FinancialPhraseBank/
 # Local datasets
-datasets/
+/datasets/
+
+# Local scripts
+/scripts/
 
 # Generated models
 models/
@@ -49,21 +48,29 @@ finbert_embeddings_v*/
 # Operating system
 .DS_Store
 Thumbs.db
-# Jupyter trash
-.Trash-*/
-*.trashinfo
-
-# Windows system files
 desktop.ini
 
-# Captures et présentations conservées localement
-docs/captures/
-docs/screenshots/
+# Internal documentation
+/AGENTS.md
+/docs/report/
+/docs/architecture/
+
+# Keep only the unified execution guide
+/docs/guides/*
+!/docs/guides/execution_guide.md
+
+# Screenshots and presentations
+/docs/captures/
+/docs/screenshots/
 *.[Pp][Nn][Gg]
 *.[Pp][Pp][Tt]
 *.[Pp][Pp][Tt][XxMm]
 
-# Export Zeppelin redondant
+# Unvalidated pipeline orchestration
+/scripts/run_pipeline.ps1
+/scripts/pipeline_contexts.json
+
+# Redundant Zeppelin notebook
 /notebooks/zeppelin/03_FinBERT_SparkML_TL (2).zpln
 
 # Microsoft Office temporary files
@@ -71,3 +78,5 @@ docs/screenshots/
 
 # Generated local EDA price catalog
 /notebooks/eda_results/price_catalog.parquet
+# Unvalidated orchestration test
+/tests/unit/test_pipeline_topics.py
